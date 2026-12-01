@@ -118,7 +118,9 @@ export async function startNativePreview(directory, { workspaceOrigin, state, hm
         const translations = {};
         const snapshot = manifestSnapshot;
         if (app.hmr?.snapshot && !snapshot) { res.writeHead(409).end(); return; }
-        for (const locale of ['en', 'ko', 'zh']) {
+        // Installed HMR already loads its selected locale from the installed asset.
+        const locales = url.searchParams.get('view') === 'entry' ? [] : ['en', 'ko', 'zh'];
+        for (const locale of locales) {
           try {
             if (snapshot) {
               const file = snapshot.files.find(item => item.path === `resources/lang/${locale}.json`);
