@@ -55,6 +55,8 @@ test('native preview exposes only compiled assets through a workspace-issued cap
     const data = await manifest.json();
     assert.equal(data.operation_id, 'operation');
     assert.deepEqual(data.translations.en, { 'trial.title': 'Trial' });
+    const entryOnly = await (await get(`${server.url}/__nexia_native?view=entry`, workspaceOrigin)).json();
+    assert.deepEqual(entryOnly, { ...data, translations: {} });
     assert.equal((await get(data.entry, 'null')).status, 403);
     assert.equal((await get(data.entry, 'https://foreign.example')).status, 403);
     assert.equal((await get(`${server.url}/index.js`, workspaceOrigin)).status, 404);
