@@ -113,6 +113,9 @@ async function publish(snapshot) {
     approved = next;
     if (server) {
       const graph = server.environments.client.moduleGraph;
+      // Locale JSON is loaded by the host, outside the Vite module graph.
+      const locales = ['en', 'ko', 'zh'].filter(locale => changed.has(path.join(root, 'resources/lang', locale + '.json')));
+      if (locales.length) server.environments.client.hot.send('nexia:translations-update', { locales });
       if (layoutChanged) {
         graph.invalidateAll();
         blocked = false; for (const resolve of waiters.splice(0)) resolve();
