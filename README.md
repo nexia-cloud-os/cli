@@ -722,3 +722,11 @@ Interrupted update requests resume with the same receipt on reconnect.
 This requires matching Core, Manager, runtime-image and CLI support. Existing
 legacy environments keep their previous preparation behavior until a compatible
 environment is prepared. SDK/dependency changes must fit the pinned runtime image.
+
+### Official Apps in a sandbox
+
+Run `nexia dev add <app-key>` from an already connected project's active
+personal sandbox. The server prepares the allowed App and its prerequisites
+using pinned reviewed versions. Open the reported workspace and select the App
+under **App development**. Run `nexia dev` as usual for the project's local
+source Apps. Repeated requests resume or report the same preparation.
