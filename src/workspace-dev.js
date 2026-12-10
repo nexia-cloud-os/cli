@@ -65,7 +65,8 @@ export async function workspaceDev(workspace, { signal, verbose = false, port = 
     ['Workspace', { link: launch.href, label: 'Open workspace' }],
     [message('Local address', '로컬 주소'), preview.url],
   ]);
-  const workers = new Map(), messages = new Map(), retryAt = new Map();
+  const workers = new Map(), messages = new Map(), retryAt = new Map(), registrationConflicts = new Map();
+  const conflictGuidance = { next: 'Resolve the reported App registration conflict, then restart nexia dev. Other Apps continue watching.' };
   const reportApps = () => onStatus({ apps: [...workers.values()].map(worker => worker.key) });
   const report = (key, name, state, detail) => {
     const value = `${state}:${detail}`;
@@ -111,6 +112,10 @@ export async function workspaceDev(workspace, { signal, verbose = false, port = 
         }
       }
       for (const app of apps) {
+        if (registrationConflicts.has(app.key)) {
+          reportFailure(app.directory, app.name, registrationConflicts.get(app.key), conflictGuidance);
+          continue;
+        }
         if (workers.has(app.directory) || signal?.aborted || Date.now() < (retryAt.get(app.directory) ?? 0)) continue;
         // Do not capture the middle of a clone or a dependency install.
         if (await sourceIsChanging(app.directory)) {
@@ -124,7 +129,8 @@ export async function workspaceDev(workspace, { signal, verbose = false, port = 
         nextRegistration = Date.now() + 7000;
         retryAt.set(app.directory, Date.now() + Math.max(14000, apps.length * 7000));
         try {
-          output.task(app.name, 'running', 'Registering App…');
+          // Keep the last failure visible while a retry has not succeeded.
+          if (!messages.get(app.directory)?.startsWith('error:')) report(app.directory, app.name, 'running', 'Registering App…');
           const local = path.join(app.directory, '.nexia');
           await mkdir(local, { recursive: true });
           if ((await lstat(local)).isSymbolicLink()) throw new Error('App configuration must not be a symbolic link.');
@@ -133,7 +139,7 @@ export async function workspaceDev(workspace, { signal, verbose = false, port = 
           const before = await readFile(path.join(app.directory, 'nexia.json'), 'utf8');
           await registerApp(app.directory, { log: () => {} });
           if (before !== await readFile(path.join(app.directory, 'nexia.json'), 'utf8')) throw new Error('App metadata changed during registration; waiting for a stable definition.');
-          output.task(app.name, 'running', 'App registered; preparing development…');
+          report(app.directory, app.name, 'running', 'App registered; preparing development…');
           const controller = new AbortController();
           const worker = { key: app.key, controller, done: null };
           workers.set(app.directory, worker);
@@ -150,7 +156,9 @@ export async function workspaceDev(workspace, { signal, verbose = false, port = 
             }
           });
         } catch (error) {
-          reportFailure(app.directory, app.name, error);
+          const conflict = error.status === 409 && error.platformRequest === 'POST /developer-api/apps';
+          if (conflict) registrationConflicts.set(app.key, error);
+          reportFailure(app.directory, app.name, error, conflict ? conflictGuidance : {});
           if (error.status === 429) nextRegistration = Date.now() + error.retryAfterMs;
           if ([401, 403].includes(error.status)) throw error;
         }
