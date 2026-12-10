@@ -14,7 +14,7 @@ export const commands = {
   'make resource': { argument: 'name', description: ['Generate a resource in an App', '앱에 리소스 생성'], options: ['app', 'label-ko', 'label-ko-plural', 'label-zh', 'label-zh-plural', 'record-owner', 'navigation', 'navigation-group', 'navigation-subgroup', 'icon', 'sort', 'dry-run', 'yes'] },
   'make page': { argument: 'name', description: ['Generate a business page in an App', '앱에 업무 페이지 생성'], options: ['app', 'label-ko', 'record', 'navigation', 'navigation-group', 'sort', 'dry-run', 'yes'] },
   dev: { description: ['Choose All Apps, configured Apps, or individual Apps (up to 20)', '전체·Config 설정·개별 앱 선택 (최대 20개)'], options: ['app', 'port', 'container', 'verbose'] },
-  'dev add': { argument: 'app', description: ['Add an approved App to your sandbox', '개인 샌드박스에 승인된 앱 추가'], options: [] },
+  'dev add': { argument: 'app', description: ['Add an approved App to your sandbox or check an existing preparation', '개인 샌드박스에 승인된 앱 추가 또는 기존 준비 상태 조회'], options: ['operation', 'retry'] },
   'dev config': { description: ['Config Apps: save the default development selection', 'Config Apps: 기본 개발 앱 선택 저장'], options: ['app', 'yes'] },
   'dev restart': { description: ['Restart project Apps or one App’s remote development runtime', '프로젝트 앱 전체 또는 앱 하나의 원격 개발 런타임 재시작'], options: ['app'] },
   test: { description: ['Run the App’s independent test suite', 'App의 독립 테스트 실행'], options: ['app', 'frontend', 'database', 'filter', 'testsuite'] },
@@ -38,7 +38,7 @@ export const commands = {
   'submit retry': { argument: 'submission-id', description: ['Retry a retryable submission', '재시도 가능한 제출 재요청'], options: ['json', 'yes'] },
 };
 export const groups = { create: ['project', 'app'], make: ['resource', 'page'], db: ['migrate', 'status', 'access', 'local', 'rollback', 'reset', 'refresh', 'fresh', 'seed'] };
-export const booleanOptions = new Set(['help', 'version', 'no-interactive', 'yes', 'json', 'dry-run', 'no-browser', 'devtools', 'container', 'verbose', 'database', 'frontend', 'navigation', 'record', 'pretend', 'seed', 'revoke']);
+export const booleanOptions = new Set(['help', 'version', 'no-interactive', 'yes', 'json', 'dry-run', 'no-browser', 'devtools', 'container', 'verbose', 'database', 'frontend', 'navigation', 'record', 'pretend', 'seed', 'revoke', 'retry']);
 export const optionDescriptions = {
   step: 'One batch per migration (migrate), or the number to roll back',
   batch: 'Migration batch to roll back', pretend: 'Preview SQL without executing migrations',
@@ -61,6 +61,8 @@ export const optionDescriptions = {
   'navigation-group': 'insights, management, operations, master-data, settings', 'navigation-subgroup': 'Optional menu subgroup',
   icon: 'Shell icon name', sort: 'Menu order; resource default auto', port: 'Local preview port (4310)',
   container: 'Listen for container development', tag: 'Existing version tag, e.g. v1.0.0', 'request-id': 'UUID for resuming the same request',
+  operation: 'Inspect an existing sandbox App preparation by UUID',
+  retry: 'Explicitly retry a failed sandbox App preparation',
   'no-browser': 'Print the approval URL without opening a browser', devtools: 'Install generators only',
   'dry-run': 'Show the plan without writing', yes: 'Accept final confirmation, not missing input',
   json: 'JSON result on stdout; no prompts', 'no-interactive': 'Never prompt; missing required values fail',
