@@ -170,8 +170,10 @@ test('assembly reconciliation waits without replacing the submission or suggesti
     }
   }
   const ready = formatSubmission({ submission: { ...submission, retryable: true, retry_ready: true,
-    retry_kind: 'assembly_rebuild', retry_blocked_reason: null } });
+    retry_kind: 'assembly_rebuild', retry_blocked_reason: null,
+    failure_detail: { diagnostic: 'worker_lease_expired', action: 'retry_existing' } } });
   assert.match(ready, /Retry the existing submission: nexia submit retry original-id/);
+  assert.doesNotMatch(ready, /submit a new version tag/);
   const codeFailure = formatSubmission({ submission: { ...submission, retryable: false, retry_blocked_reason: null } });
   assert.match(codeFailure, /correct the source, and submit a new version tag/);
 });
