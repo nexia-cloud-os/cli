@@ -237,7 +237,10 @@ stopped execution's disposable containers. Otherwise normal retention applies;
 cleanup never removes App data.
 
 `dev` handles registration, sandbox preparation, immutable source snapshots and
-frontend watching. A snapshot is limited to 2000 files, 2 MiB/file, 16 MiB total;
+frontend watching. A registration conflict (HTTP 409) remains FAILED and is not
+automatically retried in the same dev session. Other Apps continue watching.
+Resolve the reported conflict and restart `nexia dev`; do not reset App data.
+A snapshot is limited to 2000 files, 2 MiB/file, 16 MiB total;
 it excludes secrets/dotfiles, dependencies and symlinks. Snapshot retention limits
 remain 100 revisions/512 MiB per sandbox. Data is never automatically reset.
 Stopping the local watcher retains data. Remote runtime management stays in
