@@ -8,6 +8,8 @@ import path from 'node:path';
 import { saveConnection } from '../src/connection.js';
 import { bindWorkspace } from '../src/workspace.js';
 import { workspaceDev } from '../src/workspace-dev.js';
+import { createDevReporter } from '../src/dev-output.js';
+import { plain } from '../src/terminal.js';
 import { startDevSession, listDevSessions } from '../src/dev-sessions.js';
 
 for (const selected of [false, true]) test(`project dev ${selected ? 'only watches selected Apps' : 'registers hot-added Apps'} on the same port`, { timeout: 20000 }, async t => {
@@ -118,6 +120,95 @@ for (const selected of [false, true]) test(`project dev ${selected ? 'only watch
   assert.deepEqual(await sessionApps(), ['payroll']);
   shutdown.abort(); await running;
   assert.deepEqual(await sessionApps(), []);
+});
+
+test('registration conflicts stay failed without retrying while transient failures recover and other Apps continue', { timeout: 55000 }, async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'nexia-registration-conflict-'));
+  const previous = process.env.NEXIA_CONFIG_HOME;
+  process.env.NEXIA_CONFIG_HOME = path.join(root, '.config');
+  const project = { id: randomUUID(), name: 'Registration test' }, sandboxId = randomUUID();
+  const attempts = new Map(), sources = new Map(), operations = new Map();
+  let endpoint, conflictResolved = false;
+  const server = createServer(async (req, res) => {
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    const body = raw ? JSON.parse(raw) : {};
+    let status = 200, result;
+    if (req.url === '/developer-api/connection') result = { status: 'connected', project, capabilities: { explicit_development_migrations: true, personal_sandboxes: true },
+      sandbox: { id: sandboxId, status: 'active', workspace_url: 'http://sandbox.localhost:8081', launch_url: `${endpoint}/projects/${project.id}/workspace` } };
+    else if (req.url === '/developer-api/apps') {
+      const key = body.metadata.app_key, count = (attempts.get(key) ?? 0) + 1;
+      attempts.set(key, count);
+      if (key === 'a-conflict' && !conflictResolved) { status = 409; result = { message: 'App ownership does not match the project.' }; }
+      else if (key === 'b-retry' && count <= 2) { status = 503; result = { message: 'Service temporarily unavailable.' }; }
+      else result = { app: { id: randomUUID(), key, name: key, package_name: body.package_name, table_prefix: body.metadata.app_table_prefix } };
+    } else if (/\/execution$/.test(req.url)) result = { selection: { app_id: req.url.split('/')[4], project_id: project.id, sandbox_id: sandboxId, mode: null, revision: 0, stop_pending: false } };
+    else if (req.url.endsWith('/database-operations')) result = { operation: null };
+    else if (req.url === '/developer-api/v2/sources') {
+      const revision = { id: randomUUID(), digest: body.source.digest, file_count: body.source.files.length };
+      sources.set(revision.id, body.app_id); result = { revision };
+    } else if (req.url === '/developer-api/v2/runtime-operations' && req.method === 'POST') {
+      const operation = { id: randomUUID(), request_id: body.request_id, source_revision_id: body.source_revision_id,
+        developer_project_id: project.id, developer_sandbox_id: sandboxId, status: 'completed' };
+      operations.set(operation.id, operation); result = { operation };
+    } else result = { operation: operations.get(req.url.split('/').at(-1)) };
+    res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(result));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  endpoint = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => {
+    server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
+    if (previous === undefined) delete process.env.NEXIA_CONFIG_HOME; else process.env.NEXIA_CONFIG_HOME = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  await saveConnection({ endpoint, token: 'fixture', project });
+  const workspace = await bindWorkspace(root, { endpoint, project });
+  for (const name of ['a-conflict', 'b-retry']) {
+    const directory = path.join(root, name);
+    await mkdir(path.join(directory, 'dist/frontend'), { recursive: true });
+    await writeFile(path.join(directory, 'dist/frontend/index.js'), 'export const ready = true;');
+    await writeFile(path.join(directory, 'composer.json'), JSON.stringify({ name: `example/${name}` }));
+    await writeFile(path.join(directory, 'nexia.json'), JSON.stringify({ schema_version: '2', runtime: 'laravel', app: { app_key: name, app_table_prefix: name.replace('-', '_') } }));
+  }
+  const run = async (app, check) => {
+    const shutdown = new AbortController(), frames = [];
+    const reporter = createDevReporter(() => {}, { stream: { isTTY: true, columns: 120, rows: 40, write: value => frames.push(plain(value)) }, heartbeatMs: 0 });
+    const running = workspaceDev(workspace, { signal: shutdown.signal, port: 0, app, reporter });
+    const waitFor = async predicate => {
+      const deadline = Date.now() + 42000;
+      while (Date.now() < deadline) {
+        if (predicate()) return;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      assert.fail(frames.at(-1));
+    };
+    try { await check(frames, waitFor); }
+    finally { shutdown.abort(); await running; reporter.close(); }
+  };
+  await run(undefined, async (frames, waitFor) => {
+    await waitFor(() => /a-conflict\s+FAILED\s+Platform HTTP 409/.test(frames.at(-1)));
+    assert.match(frames.at(-1), /App ownership does not match the project/);
+    assert.match(frames.at(-1), /restart nexia dev/);
+    const manifest = path.join(root, 'a-conflict/nexia.json'), before = await readFile(manifest, 'utf8');
+    await writeFile(manifest, '{ incomplete');
+    await waitFor(() => /a-conflict\s+FAILED\s+Invalid JSON/.test(frames.at(-1)));
+    await writeFile(manifest, before);
+    await waitFor(() => /a-conflict\s+FAILED\s+Platform HTTP 409/.test(frames.at(-1)));
+    await waitFor(() => /b-retry\s+FAILED\s+Platform HTTP 503/.test(frames.at(-1)));
+    const firstFailure = frames.length - 1;
+    await waitFor(() => /b-retry\s+DONE\s+Development ready/.test(frames.at(-1)));
+    assert.equal(attempts.get('a-conflict'), 1);
+    assert.equal(attempts.get('b-retry'), 3);
+    assert.match(frames.at(-1), /a-conflict\s+FAILED\s+Platform HTTP 409/);
+    assert.ok(!frames.slice(firstFailure).some(frame => /b-retry\s+PROCESSING\s+Registering App/.test(frame)));
+    assert.doesNotMatch(frames.at(-1), /b-retry\s+Platform HTTP 503/);
+    await assert.rejects(readFile(path.join(root, 'a-conflict/.nexia/app.json')), { code: 'ENOENT' });
+  });
+  conflictResolved = true;
+  await run(['a-conflict'], async (frames, waitFor) => {
+    await waitFor(() => /a-conflict\s+DONE\s+Development ready/.test(frames.at(-1)));
+    assert.equal(attempts.get('a-conflict'), 2);
+    assert.equal(attempts.get('b-retry'), 3);
+  });
 });
 
 test('failed sandbox retries once and preserves the failure guidance if preparation still fails', async t => {
