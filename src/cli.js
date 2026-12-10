@@ -283,7 +283,9 @@ try {
       const workspace = await findWorkspace(process.cwd());
       if (!workspace) throw new InputError('Run nexia dev add inside a connected project.');
       const app = argument;
-      if (!/^[a-z][a-z0-9-]{0,62}$/.test(app || '')) throw new InputError('Run nexia dev add <app-key>.');
+      const operation = options.operation;
+      if (operation !== undefined && (argument || options.retry || !isUuid(operation))) throw new InputError('Run nexia dev add --operation <operation-id>.');
+      if (operation === undefined && !/^[a-z][a-z0-9-]{0,62}$/.test(app || '')) throw new InputError('Run nexia dev add <app-key>.');
       const config = await readConnection();
       const connection = await request(config, 'connection');
       const endpoint = validateEndpoint(config.endpoint);
@@ -294,27 +296,51 @@ try {
       if (sandbox?.status !== 'active' || !isUuid(sandbox.id)) {
         throw new InputError('Run nexia dev or prepare your sandbox in Developers first.');
       }
-      const launch = new URL(sandbox.launch_url);
-      const workspaceUrl = new URL('/development/apps', validateEndpoint(sandbox.workspace_url));
-      if (launch.origin !== endpoint || launch.username || launch.password) throw new Error('Invalid sandbox workspace address.');
-      const parameters = { sandbox_id: sandbox.id, request_id: randomUUID() };
-      let reported, ready = false;
-      const deadline = Date.now() + 30 * 60_000;
-      while (Date.now() < deadline) {
-        const state = await request(config, `v2/sandbox/apps/${app}`, { method: 'POST', body: parameters });
-        if (state.status === 'ready') {
-          if (new URL(state.workspace_url).href !== workspaceUrl.href) throw new Error('Invalid sandbox workspace address.');
-          log(`Ready: ${state.ready.join(', ')}\nOpen workspace: ${launch.href}\nApp development: ${workspaceUrl.href}`);
-          ready = true;
-          break;
+      const inspect = async id => {
+        const result = await request(config, `v2/sandbox/app-preparations/${id}`);
+        const record = result?.operation;
+        if (record?.id !== id || record.developer_sandbox_id !== sandbox.id || !isUuid(record.sandbox_release_id)
+          || !['queued', 'running', 'completed', 'failed', 'stopped'].includes(record.status)) throw new Error('Invalid sandbox App preparation status.');
+        return record;
+      };
+      if (operation !== undefined) {
+        const record = await inspect(operation);
+        log(`Sandbox App preparation: ${record.status} (${operation}).${record.failure_code ? ` ${record.failure_code}` : ''}`);
+      } else {
+        const launch = new URL(sandbox.launch_url);
+        const workspaceUrl = new URL('/development/apps', validateEndpoint(sandbox.workspace_url));
+        if (launch.origin !== endpoint || launch.username || launch.password) throw new Error('Invalid sandbox workspace address.');
+        const parameters = { sandbox_id: sandbox.id, request_id: randomUUID(), retry_failed: options.retry === true };
+        let reported, check = '', ready = false;
+        const deadline = Date.now() + 30 * 60_000;
+        while (Date.now() < deadline) {
+          const state = await request(config, `v2/sandbox/apps/${app}`, { method: 'POST', body: parameters });
+          if (state.status === 'ready') {
+            if (new URL(state.workspace_url).href !== workspaceUrl.href) throw new Error('Invalid sandbox workspace address.');
+            log(`Ready: ${state.ready.join(', ')}\nOpen workspace: ${launch.href}\nApp development: ${workspaceUrl.href}`);
+            ready = true;
+            break;
+          }
+          if (state.status === 'failed') throw new InputError(`Sandbox App preparation failed for ${state.app} (${state.operation}). ${state.failure || ''}`.trim());
+          if (state.status !== 'pending' || !isUuid(state.operation)) throw new Error('Invalid sandbox App preparation status.');
+          check = state.operation_status_available === true ? ` Check: nexia dev add --operation ${state.operation}` : '';
+          if (reported !== state.operation) log(`Preparing ${state.app}…${check ? `\n${check.trimStart()}` : ''}`);
+          reported = state.operation;
+          if (check === '') {
+            await delay(5000);
+            continue;
+          }
+          while (Date.now() < deadline) {
+            await delay(5000);
+            const record = await inspect(state.operation);
+            if (record.status === 'completed') break;
+            if (record.status === 'failed' || record.status === 'stopped') {
+              throw new InputError(`Sandbox App preparation ${record.status} for ${state.app} (${state.operation}). ${record.failure_code || ''}`.trim());
+            }
+          }
         }
-        if (state.status === 'failed') throw new InputError(`Sandbox App preparation failed for ${state.app} (${state.operation}). ${state.failure || ''}`.trim());
-        if (state.status !== 'pending') throw new Error('Invalid sandbox App preparation status.');
-        if (reported !== state.operation) log(`Preparing ${state.app}…`);
-        reported = state.operation;
-        await delay(5000);
+        if (!ready) throw new Error(`Sandbox App preparation is still running.${check}`);
       }
-      if (!ready) throw new Error('Sandbox App preparation is still running. Repeat the command to check its status.');
     } else if (name === 'dev config') {
       const workspace = await findWorkspace(process.cwd());
       if (!workspace) throw new InputError('Run nexia dev config inside a connected project.');

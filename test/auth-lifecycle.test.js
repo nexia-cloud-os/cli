@@ -36,44 +36,76 @@ test('expired authentication can be inspected and cleared without deleting the p
   assert.deepEqual(calls, ['GET /developer-api/connection', 'DELETE /developer-api/connection']);
 });
 
-test('dev add polls the connected sandbox for its approved Apps and prints its workspace', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'nexia-dev-add-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const project = { id: '11111111-1111-4111-8111-111111111111', name: 'Example' };
-  const sandbox = '22222222-2222-4222-8222-222222222222';
-  const requests = [];
-  const server = http.createServer(async (request, response) => {
+for (const statusEndpoint of [true, false]) {
+  test(`dev add polls the connected sandbox ${statusEndpoint ? 'with the status endpoint' : 'on an older server'}`, async t => {
+    const root = await mkdtemp(path.join(tmpdir(), 'nexia-dev-add-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const project = { id: '11111111-1111-4111-8111-111111111111', name: 'Example' };
+    const sandbox = '22222222-2222-4222-8222-222222222222';
+    const operation = '33333333-3333-4333-8333-333333333333';
+    const requests = [];
+    let inspections = 0;
+    const activity = [];
+    const server = http.createServer(async (request, response) => {
+      const endpoint = `http://127.0.0.1:${server.address().port}`;
+      response.setHeader('Content-Type', 'application/json');
+      if (request.method === 'GET' && request.url === '/developer-api/connection') {
+        response.end(JSON.stringify({ status: 'connected', project, sandbox: {
+          id: sandbox, status: 'active', workspace_url: endpoint, launch_url: `${endpoint}/projects/${project.id}/workspace`,
+        } }));
+      } else if (request.method === 'POST' && request.url === '/developer-api/v2/sandbox/apps/talent') {
+        let body = '';
+        for await (const chunk of request) body += chunk;
+        requests.push(JSON.parse(body));
+        activity.push('prepare');
+        response.end(JSON.stringify(requests.length === 1
+          ? { status: 'pending', app: 'people', operation, ...(statusEndpoint ? { operation_status_available: true } : {}) }
+          : { status: 'ready', ready: ['people', 'talent'], workspace_url: `${endpoint}/development/apps` }));
+      } else if (request.method === 'GET' && request.url === `/developer-api/v2/sandbox/app-preparations/${operation}`) {
+        inspections++;
+        activity.push('status');
+        response.end(JSON.stringify({ operation: { id: operation, developer_sandbox_id: sandbox,
+          sandbox_release_id: '44444444-4444-4444-8444-444444444444',
+          status: inspections === 1 ? 'completed' : 'failed', failure_code: inspections === 1 ? null : 'fixture_failed' } }));
+      } else {
+        response.writeHead(404).end('{}');
+      }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
     const endpoint = `http://127.0.0.1:${server.address().port}`;
-    response.setHeader('Content-Type', 'application/json');
-    if (request.method === 'GET' && request.url === '/developer-api/connection') {
-      response.end(JSON.stringify({ status: 'connected', project, sandbox: {
-        id: sandbox, status: 'active', workspace_url: endpoint, launch_url: `${endpoint}/projects/${project.id}/workspace`,
-      } }));
-    } else if (request.method === 'POST' && request.url === '/developer-api/v2/sandbox/apps/talent') {
-      let body = '';
-      for await (const chunk of request) body += chunk;
-      requests.push(JSON.parse(body));
-      response.end(JSON.stringify(requests.length === 1
-        ? { status: 'pending', app: 'people', operation: 'people-operation' }
-        : { status: 'ready', ready: ['people', 'talent'], workspace_url: `${endpoint}/development/apps` }));
+    await bindWorkspace(root, { endpoint, project });
+    await writeFile(path.join(root, 'connection.json'), JSON.stringify({ endpoint, token: 'fixture-only' }));
+    const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+    const result = await promisify(execFile)(process.execPath, [cli, 'dev', 'add', 'talent'], {
+      cwd: root, env: { ...process.env, NEXIA_CONFIG_HOME: root }, timeout: 20_000,
+    });
+    assert.equal(requests.length, 2);
+    assert.match(requests[0].request_id, /^[0-9a-f-]{36}$/);
+    assert.equal(requests[0].sandbox_id, sandbox);
+    assert.equal(requests[0].retry_failed, false);
+    assert.deepEqual(requests[0], requests[1]);
+    assert.match(result.stderr, /Preparing people/);
+    assert.match(result.stderr, /Ready: people, talent/);
+    assert.ok(result.stderr.includes(`${endpoint}/development/apps`));
+    if (statusEndpoint) {
+      assert.match(result.stderr, /Check: nexia dev add --operation/);
+      const status = await promisify(execFile)(process.execPath, [cli, 'dev', 'add', '--operation', operation], {
+      cwd: root, env: { ...process.env, NEXIA_CONFIG_HOME: root }, timeout: 20_000,
+      });
+      assert.equal(requests.length, 2);
+      assert.equal(inspections, 2);
+      assert.deepEqual(activity, ['prepare', 'status', 'prepare', 'status']);
+      assert.match(status.stderr, /Sandbox App preparation: failed.*fixture_failed/);
     } else {
-      response.writeHead(404).end('{}');
+      assert.doesNotMatch(result.stderr, /nexia dev add --operation/);
+      assert.deepEqual(activity, ['prepare', 'prepare']);
     }
+    await promisify(execFile)(process.execPath, [cli, 'dev', 'add', 'talent', '--retry'], {
+      cwd: root, env: { ...process.env, NEXIA_CONFIG_HOME: root }, timeout: 20_000,
+    });
+    assert.equal(requests.length, 3);
+    assert.equal(requests[2].retry_failed, true);
+
   });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise(resolve => server.close(resolve)));
-  const endpoint = `http://127.0.0.1:${server.address().port}`;
-  await bindWorkspace(root, { endpoint, project });
-  await writeFile(path.join(root, 'connection.json'), JSON.stringify({ endpoint, token: 'fixture-only' }));
-  const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
-  const result = await promisify(execFile)(process.execPath, [cli, 'dev', 'add', 'talent'], {
-    cwd: root, env: { ...process.env, NEXIA_CONFIG_HOME: root }, timeout: 20_000,
-  });
-  assert.equal(requests.length, 2);
-  assert.match(requests[0].request_id, /^[0-9a-f-]{36}$/);
-  assert.equal(requests[0].sandbox_id, sandbox);
-  assert.deepEqual(requests[0], requests[1]);
-  assert.match(result.stderr, /Preparing people/);
-  assert.match(result.stderr, /Ready: people, talent/);
-  assert.ok(result.stderr.includes(`${endpoint}/development/apps`));
-});
+}
