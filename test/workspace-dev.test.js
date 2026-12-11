@@ -138,7 +138,7 @@ test('registration conflicts stay failed without retrying while transient failur
     else if (req.url === '/developer-api/apps') {
       const key = body.metadata.app_key, count = (attempts.get(key) ?? 0) + 1;
       attempts.set(key, count);
-      if (key === 'a-conflict' && !conflictResolved) { status = 409; result = { message: 'App ownership does not match the project.' }; }
+      if (key === 'a-conflict' && !conflictResolved) { status = 409; result = { message: 'App ownership does not match the project.', sandbox_app_key: key }; }
       else if (key === 'b-retry' && count <= 2) { status = 503; result = { message: 'Service temporarily unavailable.' }; }
       else result = { app: { id: randomUUID(), key, name: key, package_name: body.package_name, table_prefix: body.metadata.app_table_prefix } };
     } else if (/\/execution$/.test(req.url)) result = { selection: { app_id: req.url.split('/')[4], project_id: project.id, sandbox_id: sandboxId, mode: null, revision: 0, stop_pending: false } };
@@ -187,7 +187,7 @@ test('registration conflicts stay failed without retrying while transient failur
   await run(undefined, async (frames, waitFor) => {
     await waitFor(() => /a-conflict\s+FAILED\s+Platform HTTP 409/.test(frames.at(-1)));
     assert.match(frames.at(-1), /App ownership does not match the project/);
-    assert.match(frames.at(-1), /restart nexia dev/);
+    assert.match(frames.at(-1), /nexia dev add a-conflict/);
     const manifest = path.join(root, 'a-conflict/nexia.json'), before = await readFile(manifest, 'utf8');
     await writeFile(manifest, '{ incomplete');
     await waitFor(() => /a-conflict\s+FAILED\s+Invalid JSON/.test(frames.at(-1)));
