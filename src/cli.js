@@ -27,6 +27,7 @@ import { commands, groups, parseCommand, validateOptions, helpText, InputError }
 import { Cancelled, createInput, language, message } from './input.js';
 import { appTargets, appPlan, generatorPlan, generatorArguments, planSummary, findApp, isUuid } from './scaffold.js';
 import { createDevReporter, devFailure, devTask } from './dev-output.js';
+import { plain } from './terminal.js';
 
 const exists = file => lstat(file).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
 const log = value => console.error(value);
@@ -305,23 +306,25 @@ try {
       };
       if (operation !== undefined) {
         const record = await inspect(operation);
-        log(`Sandbox App preparation: ${record.status} (${operation}).${record.failure_code ? ` ${record.failure_code}` : ''}`);
+        log(`Sandbox App preparation: ${record.status} (${operation}). ${plain(record.message || record.failure_code || '')}`.trim());
       } else {
         const launch = new URL(sandbox.launch_url);
         const workspaceUrl = new URL('/development/apps', validateEndpoint(sandbox.workspace_url));
         if (launch.origin !== endpoint || launch.username || launch.password) throw new Error('Invalid sandbox workspace address.');
         const parameters = { sandbox_id: sandbox.id, request_id: randomUUID(), retry_failed: options.retry === true };
+        let firstPost = true;
         let reported, check = '', ready = false;
         const deadline = Date.now() + 30 * 60_000;
         while (Date.now() < deadline) {
-          const state = await request(config, `v2/sandbox/apps/${app}`, { method: 'POST', body: parameters });
+          const state = await request(config, `v2/sandbox/apps/${app}`, { method: 'POST', body: { ...parameters, resume_stopped: firstPost } });
+          firstPost = false;
           if (state.status === 'ready') {
             if (new URL(state.workspace_url).href !== workspaceUrl.href) throw new Error('Invalid sandbox workspace address.');
             log(`Ready: ${state.ready.join(', ')}\nOpen workspace: ${launch.href}\nApp development: ${workspaceUrl.href}`);
             ready = true;
             break;
           }
-          if (state.status === 'failed') throw new InputError(`Sandbox App preparation failed for ${state.app} (${state.operation}). ${state.failure || ''}`.trim());
+          if (state.status === 'failed') throw new InputError(`Sandbox App preparation failed for ${state.app} (${state.operation}). ${plain(state.message || state.failure || '')}`.trim());
           if (state.status !== 'pending' || !isUuid(state.operation)) throw new Error('Invalid sandbox App preparation status.');
           check = state.operation_status_available === true ? ` Check: nexia dev add --operation ${state.operation}` : '';
           if (reported !== state.operation) log(`Preparing ${state.app}…${check ? `\n${check.trimStart()}` : ''}`);
@@ -335,7 +338,7 @@ try {
             const record = await inspect(state.operation);
             if (record.status === 'completed') break;
             if (record.status === 'failed' || record.status === 'stopped') {
-              throw new InputError(`Sandbox App preparation ${record.status} for ${state.app} (${state.operation}). ${record.failure_code || ''}`.trim());
+              throw new InputError(`Sandbox App preparation ${record.status} for ${state.app} (${state.operation}). ${plain(record.message || record.failure_code || '')}`.trim());
             }
           }
         }
