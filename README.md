@@ -734,6 +734,11 @@ using pinned reviewed versions. Open the reported workspace and select the App
 under **App development**. Run `nexia dev` as usual for the project's local
 source Apps. Repeated requests resume or report the same preparation.
 
+With compatible Core and CLI versions, a new `nexia dev add <app-key>` can
+resume a stopped App after shutdown is confirmed. If preparation failed or you
+turned the App off during preparation, run `nexia dev add <app-key> --retry`
+after the server allows preparation again.
+
 When a compatible server reports an ownership conflict for an App it can run
 from an approved version, `nexia dev` prints the matching `dev add` command.
 Run it in another terminal while your local Apps continue watching.
