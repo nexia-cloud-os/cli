@@ -91,6 +91,10 @@ export async function request(config, route, { method = 'GET', body, authenticat
     error.status = response.status;
     error.platformRequest = `${method} /developer-api/${route}`;
     error.platformStatus = payload.status;
+    if (response.status === 409 && method === 'POST' && route === 'apps'
+      && typeof payload.sandbox_app_key === 'string' && /^[a-z][a-z0-9-]{0,62}$/.test(payload.sandbox_app_key)) {
+      error.sandboxAppKey = payload.sandbox_app_key;
+    }
     if (response.status === 429) {
       const retryAfter = response.headers.get('retry-after');
       const wait = /^\d+$/.test(retryAfter ?? '') ? Number(retryAfter) * 1000 : Date.parse(retryAfter ?? '') - Date.now();

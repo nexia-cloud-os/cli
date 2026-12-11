@@ -66,7 +66,9 @@ export async function workspaceDev(workspace, { signal, verbose = false, port = 
     [message('Local address', '로컬 주소'), preview.url],
   ]);
   const workers = new Map(), messages = new Map(), retryAt = new Map(), registrationConflicts = new Map();
-  const conflictGuidance = { next: 'Resolve the reported App registration conflict, then restart nexia dev. Other Apps continue watching.' };
+  const conflictGuidance = (app, error) => ({ next: error.sandboxAppKey === app.key
+    ? `To use the approved version in this sandbox, run nexia dev add ${app.key} in another terminal. Other Apps continue watching.`
+    : 'Resolve the reported App registration conflict, then restart nexia dev. Other Apps continue watching.' });
   const reportApps = () => onStatus({ apps: [...workers.values()].map(worker => worker.key) });
   const report = (key, name, state, detail) => {
     const value = `${state}:${detail}`;
@@ -113,7 +115,8 @@ export async function workspaceDev(workspace, { signal, verbose = false, port = 
       }
       for (const app of apps) {
         if (registrationConflicts.has(app.key)) {
-          reportFailure(app.directory, app.name, registrationConflicts.get(app.key), conflictGuidance);
+          const error = registrationConflicts.get(app.key);
+          reportFailure(app.directory, app.name, error, conflictGuidance(app, error));
           continue;
         }
         if (workers.has(app.directory) || signal?.aborted || Date.now() < (retryAt.get(app.directory) ?? 0)) continue;
@@ -158,7 +161,7 @@ export async function workspaceDev(workspace, { signal, verbose = false, port = 
         } catch (error) {
           const conflict = error.status === 409 && error.platformRequest === 'POST /developer-api/apps';
           if (conflict) registrationConflicts.set(app.key, error);
-          reportFailure(app.directory, app.name, error, conflict ? conflictGuidance : {});
+          reportFailure(app.directory, app.name, error, conflict ? conflictGuidance(app, error) : {});
           if (error.status === 429) nextRegistration = Date.now() + error.retryAfterMs;
           if ([401, 403].includes(error.status)) throw error;
         }
