@@ -45,6 +45,7 @@ for (const statusEndpoint of [true, false]) {
     const operation = '33333333-3333-4333-8333-333333333333';
     const requests = [];
     let inspections = 0;
+    let failPreparation = false;
     const activity = [];
     const server = http.createServer(async (request, response) => {
       const endpoint = `http://127.0.0.1:${server.address().port}`;
@@ -58,7 +59,8 @@ for (const statusEndpoint of [true, false]) {
         for await (const chunk of request) body += chunk;
         requests.push(JSON.parse(body));
         activity.push('prepare');
-        response.end(JSON.stringify(requests.length === 1
+        const failure = { status: 'failed', app: 'people', operation, message: '\x1b[31mPeople data could not be verified.' };
+        response.end(JSON.stringify(failPreparation && !statusEndpoint ? failure : requests.length === 1 || failPreparation
           ? { status: 'pending', app: 'people', operation, ...(statusEndpoint ? { operation_status_available: true } : {}) }
           : { status: 'ready', ready: ['people', 'talent'], workspace_url: `${endpoint}/development/apps` }));
       } else if (request.method === 'GET' && request.url === `/developer-api/v2/sandbox/app-preparations/${operation}`) {
@@ -66,7 +68,8 @@ for (const statusEndpoint of [true, false]) {
         activity.push('status');
         response.end(JSON.stringify({ operation: { id: operation, developer_sandbox_id: sandbox,
           sandbox_release_id: '44444444-4444-4444-8444-444444444444',
-          status: inspections === 1 ? 'completed' : 'failed', failure_code: inspections === 1 ? null : 'fixture_failed' } }));
+          status: inspections === 1 ? 'completed' : 'failed', failure_code: inspections === 1 ? null : 'fixture_failed',
+          ...(failPreparation ? { message: '\x1b[31mPeople data could not be verified.' } : {}) } }));
       } else {
         response.writeHead(404).end('{}');
       }
@@ -84,7 +87,8 @@ for (const statusEndpoint of [true, false]) {
     assert.match(requests[0].request_id, /^[0-9a-f-]{36}$/);
     assert.equal(requests[0].sandbox_id, sandbox);
     assert.equal(requests[0].retry_failed, false);
-    assert.deepEqual(requests[0], requests[1]);
+    assert.equal(requests[0].resume_stopped, true);
+    assert.deepEqual(requests[1], { ...requests[0], resume_stopped: false });
     assert.match(result.stderr, /Preparing people/);
     assert.match(result.stderr, /Ready: people, talent/);
     assert.ok(result.stderr.includes(`${endpoint}/development/apps`));
@@ -106,6 +110,14 @@ for (const statusEndpoint of [true, false]) {
     });
     assert.equal(requests.length, 3);
     assert.equal(requests[2].retry_failed, true);
-
+    assert.equal(requests[2].resume_stopped, true);
+    failPreparation = true;
+    await assert.rejects(promisify(execFile)(process.execPath, [cli, 'dev', 'add', 'talent'], {
+      cwd: root, env: { ...process.env, NEXIA_CONFIG_HOME: root }, timeout: 20_000,
+    }), error => {
+      assert.match(error.stderr, /People data could not be verified\./);
+      assert.doesNotMatch(error.stderr, /\x1b\[31mPeople/);
+      return true;
+    });
   });
 }
