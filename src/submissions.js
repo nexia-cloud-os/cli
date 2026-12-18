@@ -3,6 +3,41 @@ import { InputError } from './commands.js';
 import { message } from './input.js';
 import { plain } from './terminal.js';
 
+const frontendGuidance = {
+  DYNAMIC_IMPORT_UNRESOLVED: "Nexia cannot verify a runtime import path. Use fixed paths for every branch, including library fallbacks.",
+  WORKER_INTEGRITY_MISMATCH: "The Worker is missing or its hash changed. Rebuild the Worker and App together without editing generated files.",
+  WORKER_NOT_STANDALONE: "The Worker references another module or Worker. Bundle its dependencies into one file.",
+  FRONTEND_MODULE_MISSING: "A referenced file is missing from dist/frontend. Check the relative path, filename case and emitted chunks.",
+  FRONTEND_EXTERNAL_IMPORT: "The host does not provide this import. Include the dependency in the App bundle and remove it from external modules.",
+  FRONTEND_SYNTAX_ERROR: "The emitted JavaScript is not valid module syntax. Check the indicated position and the build target.",
+  SDK_VERSION_MISMATCH: "The SDK version is missing or inconsistent. Align @nexia/sdk in package.json and package-lock.json and run npm ci.",
+  FRONTEND_MANIFEST_INVALID: "nexia-host.json does not match the App or its output. Check the App key and regenerate the manifest with the SDK build.",
+  FRONTEND_IMPORT_LIMIT: "A host module exceeds 2,048 imported names. Remove unused imports and re-exports.",
+};
+
+const checkGuidance = {
+  frontend_toolchain: "The frontend test environment could not be verified. Keep this submission and share its ID with support if the issue persists.",
+  frontend_source: "Test input preparation stopped. Check the submitted tag and whether package.json and package-lock.json are included.",
+  frontend_dependency_image: "Test image creation stopped. Check dependency installation output and try npm ci --ignore-scripts locally.",
+  frontend_image_verification: "Test image verification stopped. Provide the submission ID to support before changing App code.",
+  frontend_inspection: "Inspection of the generated bundle stopped before tests ran. Check dist/frontend and share the submission ID if no cause is shown.",
+  frontend_runner: "The frontend test runner did not start normally. Inspect the test output before changing the bundle.",
+  test_setup: "Test setup stopped before execution. Inspect the build output and dependency installation. If no cause is shown, share the submission ID with support.",
+  test_exit: "The test command returned a failure. Inspect the first failing test in the output and reproduce it locally.",
+  timeout: "The check exceeded its time limit. Check for a stalled task or an external service dependency.",
+  output_limit: "The output limit was reached. Reduce verbose logs and run the test locally to see the complete result.",
+  not_run: "This check did not run. Resolve the earlier failure first.",
+};
+
+const styleGuidance = {
+  invalid_property_registration: "Check the syntax, inherits and initial-value declarations in @property.",
+  host_property_mismatch: "Remove the conflicting @property definition and use the host definition.",
+  unsupported_global_rule: "Remove unsupported global CSS rules and scope styles to the App.",
+  external_style_asset: "Bundle the asset and use a relative CSS URL.",
+  global_root_selector: "Replace :root or :host selectors with an App class.",
+  invalid_stylesheet: "Check CSS syntax in the emitted stylesheet.",
+};
+
 export async function recentSubmissions(config, { page = 1, appId } = {}) {
   if (!Number.isInteger(page) || page < 1 || page > 10000) throw new InputError('--page must be between 1 and 10000.');
   const query = new URLSearchParams({ page: String(page), ...(appId ? { app_id: appId } : {}) });
@@ -52,9 +87,39 @@ export function formatSubmission(result) {
     lines.push('Cause: The execution result could not be confirmed; the cause is unknown.');
   }
   const detail = submission.status === 'failed' ? submission.failure_detail : null;
+  const importFailure = typeof detail?.code === 'string' && Object.hasOwn(frontendGuidance, detail.code);
+  const styles = submission.check_details?.artifact_integrity?.frontend_styles;
+  if (styles?.status === 'error') {
+    lines.push('CSS inspection did not complete. Check the first failure before changing styles.');
+  } else if (['passed', 'failed'].includes(styles?.status)) {
+    const count = Number.isSafeInteger(styles.stylesheets) && styles.stylesheets >= 0 ? ` (stylesheets: ${styles.stylesheets})` : '';
+    lines.push(`Frontend styles: ${styles.status}${count}`);
+    for (const item of Array.isArray(styles.findings) ? styles.findings.slice(0, 16) : []) {
+      if (typeof item?.code === 'string' && Object.hasOwn(styleGuidance, item.code)
+          && typeof item.file === 'string' && /^frontend\/[A-Za-z0-9_./-]{1,240}\.css$/.test(item.file)) {
+        lines.push(`  ${item.file} [${item.code}] ${styleGuidance[item.code]}`);
+      }
+    }
+  }
+  if (importFailure) {
+    const location = submission.check_details?.app_frontend_tests;
+    if (location?.code === detail.code && typeof location.file === 'string' && location.file.length <= 240
+        && /^(?:package-lock\.json|frontend\/(?:nexia-host\.json|(?:(?!\.{1,2}\/)[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.js))$/.test(location.file)) {
+      const position = [location.line, location.column].every(n => Number.isSafeInteger(n) && n > 0 && n <= 8388609)
+        ? `:${location.line}:${location.column}` : '';
+      lines.push(`Frontend compatibility: ${location.file}${position}`);
+      if (typeof location.specifier === 'string' && /^[a-zA-Z0-9_@./-]{1,160}$/.test(location.specifier)) {
+        lines.push(`Module: ${location.specifier}`);
+      }
+      if (typeof location.expression === 'string' && /^import\(this\.[a-zA-Z_$][a-zA-Z0-9_$]{0,63}\)$/.test(location.expression)) {
+        lines.push(`Import: ${location.expression}`);
+      }
+    }
+    lines.push(frontendGuidance[detail.code]);
+  }
   if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
     for (const field of ['phase', 'code']) {
-      if (typeof detail[field] === 'string' && /^[a-z][a-z0-9_]{0,79}$/.test(detail[field])) lines.push(`Failure ${field}: ${detail[field]}`);
+      if (typeof detail[field] === 'string' && ((field === 'code' && importFailure) || /^[a-z][a-z0-9_]{0,79}$/.test(detail[field]))) lines.push(`Failure ${field}: ${detail[field]}`);
     }
     if (['source', 'images', 'inventory', 'build', 'export'].includes(detail.stage)) lines.push(`Failure stage: ${detail.stage}`);
     const diagnostics = {
@@ -82,7 +147,7 @@ export function formatSubmission(result) {
       check_repository_access: 'Check the repository and its access permissions.',
       contact_support: 'Contact support with this submission ID.',
     };
-    if (typeof detail.action === 'string' && Object.hasOwn(actions, detail.action)) lines.push(`Action: ${actions[detail.action]}`);
+    if (!importFailure && typeof detail.action === 'string' && Object.hasOwn(actions, detail.action)) lines.push(`Action: ${actions[detail.action]}`);
   }
   if (submission.failure === 'test_recipe_mismatch') lines.push('App checks stopped before execution because the platform test environment versions did not match. No App code change or new tag is needed.');
   if (submission.cleanup?.status === 'failed' && submission.cleanup.reason === 'registry_error') {
@@ -110,6 +175,12 @@ export function formatSubmission(result) {
     for (const check of review.checks ?? []) {
       lines.push(`  ${check.title || check.key}: ${check.status}`);
       if (['failed', 'error', 'blocked'].includes(check.status)) {
+        const reason = check.details?.reason;
+        const hint = reason === 'preparation' && ['app_php_tests', 'app_frontend_tests', 'platform_tests'].includes(check.key)
+          && !check.details?.failure_code
+          ? (Object.hasOwn(checkGuidance, check.details.stage) ? check.details.stage : 'test_setup')
+          : reason === 'prerequisite_failed' ? 'not_run' : reason;
+        if (typeof hint === 'string' && Object.hasOwn(checkGuidance, hint)) lines.push(`    ${checkGuidance[hint]}`);
         if (check.key === 'migration_history') {
           for (const finding of (check.details?.findings ?? []).slice(0, 100)) {
             if (finding.kind === 'seed_version' && Number.isSafeInteger(finding.version) && finding.version > 0
@@ -160,7 +231,7 @@ export function formatSubmission(result) {
     case 'built':
       if (submission.retryable && submission.retry_kind === 'toolchain_rebuild') {
         next = submission.retry_ready === true
-          ? `Run all checks again with the corrected platform toolchain: nexia submit retry ${submission.id}. The App version, source and previous results are preserved; no administrator approval is required to retry.`
+          ? `Run all checks again with the available platform toolchain: nexia submit retry ${submission.id}. The App version, source and previous results are preserved; no administrator approval is required to retry.`
           : 'The platform test environment is not ready for another attempt. Check this submission later; do not create a new tag or duplicate submission.';
         break;
       }
@@ -177,9 +248,15 @@ export function formatSubmission(result) {
     case 'failed':
       if (submission.retry_blocked_reason === 'worker_reconciliation') {
         next = 'The platform is verifying whether the previous build execution has stopped. Check this submission later; do not create a new tag or duplicate submission. No administrator approval is required.';
-      } else if (submission.retryable && submission.retry_ready === false) {
+      } else if (detail?.action === 'contact_support') {
+        next = 'Share the submission ID and failure code with support. Do not include raw logs or credentials.';
+      } else if (detail?.action === 'check_repository_access') {
+        next = 'Check the connected repository, access permissions and pushed tag before retrying.';
+      } else if (submission.retryable && submission.retry_ready !== true) {
         next = submission.retry_blocked_reason === 'artifact_toolchain_not_ready'
-          ? 'The platform test environment correction is pending. Check this submission again after it is applied; do not submit again.'
+          ? submission.failure === 'test_recipe_mismatch'
+            ? 'The platform test environment correction is pending. Check this submission again after it is applied; do not submit again.'
+            : 'This submission cannot be retried in the current test environment. Check the first failed step before retrying.'
           : 'Retry is not ready. Check the submission in Developers before taking further action.';
       } else {
         next = submission.retryable
@@ -198,6 +275,9 @@ export function formatSubmission(result) {
       break;
     default:
       next = 'Inspect the current submission in Developers before taking further action.';
+  }
+  if (importFailure && !submission.retryable && !submission.retry_blocked_reason) {
+    next = 'Fix the source or build configuration, rebuild and submit a new tag. Do not retry unchanged source with this inspector.';
   }
   lines.push(`Next: ${next}`, `Check: nexia submit status ${submission.id}`);
   return lines.map(plain).join('\n');

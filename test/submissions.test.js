@@ -68,7 +68,8 @@ test('submission guidance follows state without suggesting unsafe retries or cla
     assert.match(result(status), /do not submit again/);
     assert.doesNotMatch(result(status), /new version tag|submit retry/);
   }
-  assert.match(result('failed', { retryable: true }), /nexia submit retry receipt-id/);
+  assert.doesNotMatch(result('failed', { retryable: true }), /nexia submit retry/);
+  assert.match(result('failed', { retryable: true, retry_ready: true }), /nexia submit retry receipt-id/);
   assert.doesNotMatch(result('failed', { retryable: false }), /nexia submit retry/);
   assert.match(result('needs_review'), /Keep developing with nexia dev/);
   assert.match(result('succeeded'), /Automatic checks passed\. Await administrator review/);
@@ -238,4 +239,48 @@ test('registry and App build failures show actionable fixed causes', () => {
       failure_detail:{phase:'assembly',stage:'build',diagnostic}}});
     assert.match(output,message);
   }
+});
+
+test('computed imports show a bounded location instead of suggesting a toolchain retry', () => {
+  const code = 'DYNAMIC_IMPORT_UNRESOLVED';
+  const location = { code, file: 'frontend/assets/pdf.js', line: 45, column: 100473, expression: 'import(this.workerSrc)' };
+  const submission = { id: 'id', tag: 'v1', status: 'failed', retryable: false,
+    check_details: { app_frontend_tests: location, artifact_integrity: { frontend_styles: { status: 'passed', stylesheets: 1 } } }, failure_detail: { code, phase: 'frontend_compatibility', action: 'fix_import' } };
+  const text = formatSubmission({ submission });
+  assert.match(text, /Frontend styles: passed/);
+  assert.match(text, /pdf.js:45:100473/);
+  assert.match(text, /import\(this\.workerSrc\)/);
+  assert.match(text, /DYNAMIC_IMPORT_UNRESOLVED/);
+  assert.match(text, /fixed paths/);
+  assert.doesNotMatch(text, /correction is pending|Action: Wait/);
+  location.file = 'frontend/../private.js';
+  assert.doesNotMatch(formatSubmission({ submission }), /private.js/);
+});
+
+test('submission guidance explains missing modules, CSS findings and unrelated setup failures', () => {
+  const code = 'FRONTEND_MODULE_MISSING';
+  const submission = { status: 'failed', id: 'a', failure_detail: { phase: 'frontend_compatibility', code },
+    check_details: { app_frontend_tests: { code, file: 'frontend/index.js', specifier: './part.js' },
+      artifact_integrity: { frontend_styles: { status: 'failed', findings: [{ file: 'frontend/app.css', code: 'external_style_asset' }] } } } };
+  const text = formatSubmission({ submission });
+  assert.match(text, /Module: .\/part.js/);
+  assert.match(text, /filename case/);
+  assert.match(text, /frontend\/app.css.*relative CSS URL/);
+  assert.doesNotMatch(text, /undefined:undefined/);
+  submission.check_details.artifact_integrity.frontend_styles = {status: 'error'};
+  assert.match(formatSubmission({ submission }), /CSS inspection did not complete/);
+});
+
+test('updated inspection and frontend setup report distinct next steps', () => {
+  const submission = { id: 'receipt-id', status: 'failed', retryable: true, retry_ready: true,
+    failure_detail: { code: 'DYNAMIC_IMPORT_UNRESOLVED', action: 'retry_existing' } };
+  const retry = formatSubmission({ submission });
+  assert.match(retry, /nexia submit retry receipt-id/);
+  assert.doesNotMatch(retry, /submit a new version tag/);
+  const setup = formatSubmission({ submission: { ...submission, failure_detail: null }, review: {checks: [
+    {key: 'app_frontend_tests', status: 'error', details: {reason: 'preparation', stage: 'frontend_dependency_image'}},
+    {key: 'platform_tests', status: 'blocked', details: {reason: 'prerequisite_failed'}},
+  ]} });
+  assert.match(setup, /npm ci --ignore-scripts/);
+  assert.match(setup, /did not run/);
 });
