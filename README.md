@@ -360,6 +360,16 @@ are subject to server state and authorization. New source requires a new tag.
 After the build, `submit status` can show dashboard route inventory warnings.
 These are advisory; route ordering, bindings, and permissions still need review.
 
+Use `nexia submit status <id> --json` to distinguish a failed check from a check
+that could not start. On supported servers, `submission.failure_detail.code`
+identifies the primary issue. With submission access, see
+`submission.check_details.app_frontend_tests` for the emitted file and any
+one-based position, and `submission.check_details.artifact_integrity.frontend_styles`
+for CSS findings. A missing style result alone does not identify a CSS problem.
+For `DYNAMIC_IMPORT_UNRESOLVED`, inspect library fallbacks as well as your own
+imports. Use fixed paths, rebuild, and submit a new tag. Retry the same ID only
+when the server reports readiness.
+
 ### Submission receipts and next actions
 
 App developers verify the App, merge the release through their repository's PR
