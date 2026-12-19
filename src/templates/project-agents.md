@@ -52,6 +52,11 @@
 - `nexia status`, `nexia db status`, and `nexia submit status` report
   connection, database operation, and submission state respectively. Use
   `nexia submit list` to list submissions; status without an ID offers selection.
+- For failed submissions inspect `nexia submit status <submission-id> --json`.
+  Check `submission.failure_detail` and `submission.check_details` before
+  retrying. Missing style evidence alone does not indicate a CSS violation.
+  Fix confirmed source errors under a new tag. Retry unchanged submissions
+  only when the server reports `retry_ready` and recommends `retry_existing`.
 - For automation use `--no-interactive` and explicit required values; `--yes`
   accepts the final mutation confirmation. Neither bypasses authorization.
 
