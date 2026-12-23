@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { gunzipSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, stat, rm, writeFile, symlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -102,6 +103,22 @@ test('project creation resumes the same approval after a lost response and renew
   phase = 'approved';
   await login(undefined, options);
   assert.equal(pairs, 2);
+});
+
+test('large source snapshots compress only after negotiation and round-trip exactly', async t => {
+  const body = { source: 'data'.repeat(20000) };
+  const config = { endpoint: 'http://platform.localhost:8080', token: 'disposable' };
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    calls.push(options);
+    return { status: 204 };
+  });
+  await request(config, 'v2/sources', { method: 'POST', body });
+  await request(config, 'v2/sources', { method: 'POST', body, compress: true });
+  assert.equal(calls[0].body, JSON.stringify(body));
+  assert.equal(calls[1].headers['Content-Type'], 'application/gzip');
+  assert.ok(calls[1].body.length < calls[0].body.length);
+  assert.equal(gunzipSync(calls[1].body).toString(), calls[0].body);
 });
 
 test('source uploads survive a slow response without extending runtime request deadlines', async t => {

@@ -1,6 +1,7 @@
 import { preparationFailureDetails, preparationLocation, preparationNextAction } from './preparation-failure.js';
 import { access, mkdir, readFile, writeFile, chmod, rename, rm } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
+import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { randomBytes, createHash } from 'node:crypto';
 import os from 'node:os';
@@ -47,7 +48,7 @@ export async function setEndpoint(endpoint) {
   return endpoint;
 }
 
-export async function request(config, route, { method = 'GET', body, authenticated = true, signal: externalSignal } = {}) {
+export async function request(config, route, { method = 'GET', body, compress = false, authenticated = true, signal: externalSignal } = {}) {
   if (authenticated && !config.token) throw new Error('Connect a project first: nexia login <project-id>');
   const endpoint = validateEndpoint(config.endpoint);
   // Immutable source snapshots can carry 24 MiB of JSON over local container
@@ -56,9 +57,12 @@ export async function request(config, route, { method = 'GET', body, authenticat
   const signal = externalSignal ? AbortSignal.any([externalSignal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout);
   let response, payload;
   try {
+    const json = body ? JSON.stringify(body) : undefined;
+    const zipped = compress && route === 'v2/sources' && method === 'POST' && json?.length >= 65536
+      ? await promisify(gzip)(json, { level: 1 }) : null;
     response = await fetch(`${endpoint}/developer-api/${route}`, {
-      method, headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}), ...(authenticated ? { Authorization: `Bearer ${config.token}` } : {}) },
-      body: body ? JSON.stringify(body) : undefined, redirect: 'error', signal,
+      method, headers: { Accept: 'application/json', ...(body ? { 'Content-Type': zipped ? 'application/gzip' : 'application/json' } : {}), ...(authenticated ? { Authorization: `Bearer ${config.token}` } : {}) },
+      body: zipped ?? json, redirect: 'error', signal,
     });
     if (response.status === 204) return null;
     payload = await response.json().catch(error => {
