@@ -1,5 +1,10 @@
 # Nexia CLI
 
+Nexia will soon support only Laravel and React SDK versions 1.0 and later.
+The exact end date for 0.x support will be announced separately.
+Check Core and runtime compatibility before switching. See the
+[SDK migration guide](https://developers.nexia.to/docs/app-sdk-overview).
+
 During development, the platform automatically cleans up unused old source
 bodies while preserving current execution and required recovery sources. The
 Developers project development page shows your sandbox's source usage and
@@ -44,7 +49,13 @@ to initialize its database. Run it again explicitly after writing new migrations
 file saves do not change the schema.
 
 `setup --devtools` installs/updates generators in the CLI-owned tools directory,
-not global Composer. Run it after upgrading the CLI to receive the PHP 8.5.12 App template (devtools 0.2.12+). Plain `setup` asks whether to also install/upgrade Homebrew
+leaving global Composer and existing App files unchanged. New installs use Devtools
+`^1.0`. Setup upgrades the old defaults `*`, `^0.1` and `^0.2`. Other unmarked
+constraints, including `^0.2.12` and exact pins, stay in place. After checking
+host support, use `nexia setup --devtools --upgrade-devtools` to replace the
+generator constraint explicitly. Use `--dry-run` to preview the operation.
+
+Plain `setup` asks whether to also install/upgrade Homebrew
 PHP and Composer on macOS, shows the plan and requires confirmation. Existing
 runtime versions may change; this release does not change the installer's upgrade
 policy. On Linux/Windows install prerequisites yourself, then use `--devtools`.
