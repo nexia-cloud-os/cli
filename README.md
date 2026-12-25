@@ -32,7 +32,7 @@ appear. Saving source prompts another log check.
 ## Start a project
 
 ```sh
-npm install -g @nexia/cli@alpha
+npm install -g @nexia/cli@latest
 nexia setup --devtools
 nexia create project my-project
 cd my-project
@@ -53,7 +53,9 @@ leaving global Composer and existing App files unchanged. New installs use Devto
 `^1.0`. Setup upgrades the old defaults `*`, `^0.1` and `^0.2`. Other unmarked
 constraints, including `^0.2.12` and exact pins, stay in place. After checking
 host support, use `nexia setup --devtools --upgrade-devtools` to replace the
-generator constraint explicitly. Use `--dry-run` to preview the operation.
+generator constraint explicitly. Use `--dry-run` to see the selected range.
+If Composer fails, the previous manifest and lock stay in place. Rerun setup
+to repair any partially installed vendor files before using the generators.
 
 Plain `setup` asks whether to also install/upgrade Homebrew
 PHP and Composer on macOS, shows the plan and requires confirmation. Existing
@@ -70,7 +72,7 @@ an App repository. Project/App instructions are created without overwriting your
 
 | Command | Purpose |
 | --- | --- |
-| `update` | Check and install the newer alpha CLI release |
+| `update` | Check and install a newer CLI release |
 | `setup` | Prepare environment and generators |
 | `create [project\|app]` | Select a creation task; optionally supply the new folder |
 | `connect [project-id]` | Authenticate and bind the current project folder |
@@ -93,9 +95,15 @@ an App repository. Project/App instructions are created without overwriting your
 
 ## CLI updates
 
-Run `nexia update` to check the npm alpha channel and confirm an update.
+Stable releases check npm's `latest` tag. An existing alpha installation still
+checks `alpha`. Once 1.0 is available on `latest`, switch once with
+`npm install -g @nexia/cli@latest`, verify `nexia --version`, and run
+`nexia setup --devtools`. A pinned generator stays on its selected range unless
+you explicitly pass `--upgrade-devtools`. This does not migrate existing Apps.
+
+Run `nexia update` to install a newer release on the installed channel.
 `nexia update --dry-run` shows the available update without installing it;
-`nexia update --no-interactive --yes` explicitly authorizes installation in automation.
+an explicit `nexia update` installs immediately, including in non-interactive mode.
 The installer verifies that this CLI belongs to the active npm global installation,
 installs the exact version shown, and asks you to rerun your original command.
 After installation, the terminal shows a short excerpt from that version's GitHub
@@ -104,16 +112,15 @@ without installing. Notes describe the target release, not an aggregate of skipp
 versions. Missing notes, timeouts, or GitHub rate limits do not fail the update.
 It does not rerun business operations automatically or use sudo.
 For other package managers, source checkouts, or Windows, use your original
-installation method; npm users can always run `npm install -g @nexia/cli@alpha`.
+installation method; npm users can always run `npm install -g @nexia/cli@latest`.
 
-Interactive commands (including plain `nexia`) offer **Update now**, **Skip this
-time**, or **Remind me in 24 hours**. Registry checks have a two-second timeout
+Interactive commands (including plain `nexia`) offer **Update**, **Skip**, or **Skip Until Next Version**. Registry checks have a two-second timeout
 and are cached for 24 hours in the CLI config directory (`update.json`, separate
 from authentication). Network/cache failures do not block ordinary commands.
 Skipping continues the original command; a failed installation stops it with an
 error. Help, version output, CI, non-TTY, `--json`, `--no-interactive`, `--yes`,
 `--dry-run`, and source checkouts do not trigger automatic checks or prompts.
-Explicit `nexia update` ignores the notification cache and reminder delay.
+Explicit `nexia update` ignores the notification cache and skipped version.
 
 ## Questions and options
 

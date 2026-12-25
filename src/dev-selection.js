@@ -3,11 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { lstat, readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { InputError } from './commands.js';
 import { message } from './input.js';
+import { matchingApps } from './workspace.js';
 
 export const MAX_DEV_APPS = 20;
-export const filterDevApps = (apps, selectors) => selectors === undefined ? apps
-  : apps.filter(app => Array.isArray(selectors) ? selectors.includes(app.key)
-    : app.name === selectors || app.key === selectors);
+export function filterDevApps(apps, selectors) {
+  if (selectors === undefined) return apps;
+  if (!Array.isArray(selectors)) return matchingApps(apps, selectors);
+  const keys = new Set(selectors);
+  return apps.filter(app => keys.has(app.key));
+}
 
 export async function selectDevApps(apps, selectors, input) {
   if (selectors !== undefined) {

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, rm, mkdir, symlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { isNewer, latestVersion, releaseNotes, updateCli, installCli } from '../src/update.js';
+import { isNewer, releaseTag, latestVersion, releaseNotes, updateCli, installCli } from '../src/update.js';
 import { createInput, Cancelled } from '../src/input.js';
 import { parseCommand, helpText } from '../src/commands.js';
 
@@ -14,8 +14,8 @@ async function fixture(t, answer = 'skip', options = {}) {
   t.after(() => rm(directory, { recursive: true, force: true }));
   const calls = { lookups: 0, installs: [], questions: [], logs: [] };
   const input = createInput(options, { input: { isTTY: true }, output: { isTTY: true, write() {} }, ask: async question => { calls.questions.push(question); return answer; } });
-  const settings = { automatic: true, current: '0.2.0-alpha.7', cacheFile: path.join(directory, 'update.json'), now: day * 100, env: {}, installedGlobally: true,
-    getLatest: async () => { calls.lookups++; return '0.2.0-alpha.10'; }, getReleaseNotes: async () => '- Improved update guidance.', installVersion: async version => { calls.installs.push(version); }, log: text => calls.logs.push(text) };
+  const settings = { automatic: true, current: '1.0.0', cacheFile: path.join(directory, 'update.json'), now: day * 100, env: {}, installedGlobally: true,
+    getLatest: async () => { calls.lookups++; return '1.0.1'; }, getReleaseNotes: async () => '- Improved update guidance.', installVersion: async version => { calls.installs.push(version); }, log: text => calls.logs.push(text) };
   return { input, settings, calls };
 }
 
@@ -27,22 +27,42 @@ test('SemVer ordering handles prereleases, release versions, metadata and invali
   for (const version of ['0.2.0-alpha.7', '0.2.0-alpha.7+build', '0.2.0-alpha.07', 'latest', '1.0.0; touch /tmp/no', null, '01.0.0']) assert.equal(isNewer(version, '0.2.0-alpha.7'), false);
 });
 
+test('only stable and numbered alpha packages have a publishable channel', () => {
+  assert.equal(releaseTag('1.0.0'), 'latest');
+  assert.equal(releaseTag('0.2.0-alpha.70'), 'alpha');
+  for (const version of ['1.0.0-beta.1', '1.0.0-alpha', '1.0.0-alpha.01', '1.0.0+build', 'v1.0.0', null]) {
+    assert.equal(releaseTag(version), null);
+  }
+});
+
+test('stable update ignores the previous alpha cache and reuses the stable result', async t => {
+  const { input, settings, calls } = await fixture(t, 'skip');
+  await writeFile(settings.cacheFile, JSON.stringify({ checkedAt: settings.now, latest: '3.0.0-alpha.1' }));
+  for (let i = 0; i < 2; i++) assert.equal(await updateCli(input, {}, settings), false);
+  assert.equal(calls.lookups, 1);
+  assert.ok(calls.questions.every(question => !question.includes('alpha')));
+  assert.equal(JSON.parse(await readFile(settings.cacheFile, 'utf8')).channel, 'latest');
+});
+
 test('registry request is bounded and validates the package and version', async () => {
   const urls = [];
   assert.equal(await latestVersion(async (url, options) => {
     urls.push(url);
     assert.equal(options.redirect, 'error');
     assert.ok(options.signal instanceof AbortSignal);
-    return { ok: true, json: async () => ({ name: '@nexia/cli', version: '0.2.0-alpha.10' }) };
-  }), '0.2.0-alpha.10');
+    return { ok: true, json: async () => ({ name: '@nexia/cli', version: '1.0.1' }) };
+  }), '1.0.1');
   assert.deepEqual(urls, [
-    'https://registry.npmjs.org/@nexia%2fcli/alpha',
-    'https://registry.npmjs.org/@nexia%2fcli/0.2.0-alpha.10',
+    'https://registry.npmjs.org/@nexia%2fcli/latest',
+    'https://registry.npmjs.org/@nexia%2fcli/1.0.1',
   ]);
-  for (const data of [{ name: 'other', version: '1.0.0' }, { name: '@nexia/cli', version: '--bad' }]) await assert.rejects(latestVersion(async () => ({ ok: true, json: async () => data })), /Invalid/);
+  for (const version of ['0.1.0-alpha.1', '2.0.0-alpha.1']) {
+    assert.equal(await latestVersion(async () => ({ ok: true, json: async () => ({ name: '@nexia/cli', version }) })), null);
+  }
+  for (const data of [{ name: '@nexia/cli', version: '2.0.0-beta.1' }, { name: 'other', version: '1.0.0' }, { name: '@nexia/cli', version: '--bad' }]) await assert.rejects(latestVersion(async () => ({ ok: true, json: async () => data })), /Invalid/);
   await assert.rejects(latestVersion(async () => ({ ok: false, status: 503 })), /503/);
-  await assert.rejects(latestVersion(async url => url.endsWith('/alpha')
-    ? { ok: true, json: async () => ({ name: '@nexia/cli', version: '0.2.0-alpha.10' }) }
+  await assert.rejects(latestVersion(async url => url.endsWith('/latest')
+    ? { ok: true, json: async () => ({ name: '@nexia/cli', version: '1.0.1' }) }
     : { ok: false, status: 404 }), /not installable yet/);
 });
 
@@ -66,13 +86,13 @@ test('successful updates and dry runs display bounded release notes', async t =>
   for (const dryRun of [false, true]) {
     const { input, settings, calls } = await fixture(t);
     await updateCli(input, { 'dry-run': dryRun }, { ...settings, automatic: false, getReleaseNotes: async version => {
-      assert.equal(version, '0.2.0-alpha.10');
+      assert.equal(version, '1.0.1');
       assert.equal(calls.installs.length, dryRun ? 0 : 1);
       return '- Fixed update guidance.\n'.repeat(20);
     } });
-    assert.match(calls.logs.at(-1), /What's new in 0\.2\.0-alpha\.10:/);
+    assert.match(calls.logs.at(-1), /What's new in 1\.0\.1:/);
     assert.match(calls.logs.at(-1), /Fixed update guidance/);
-    assert.match(calls.logs.at(-1), /\n…\nRelease notes: https:\/\/github.com\/nexia-cloud-os\/cli\/releases\/tag\/v0.2.0-alpha.10/);
+    assert.match(calls.logs.at(-1), /\n…\nRelease notes: https:\/\/github.com\/nexia-cloud-os\/cli\/releases\/tag\/v1.0.1/);
     assert.equal(calls.logs.at(-1).split('\n').length, 15);
   }
 });
@@ -82,7 +102,7 @@ test('missing or unavailable release notes never fail a successful update', asyn
     const { input, settings, calls } = await fixture(t, 'update');
     assert.equal(await updateCli(input, {}, { ...settings, getReleaseNotes }), true);
     assert.match(calls.logs.at(-1), /Release notes unavailable/);
-    assert.deepEqual(calls.installs, ['0.2.0-alpha.10']);
+    assert.deepEqual(calls.installs, ['1.0.1']);
   }
 });
 
@@ -101,7 +121,7 @@ test('skip continues the command and cached version avoids another lookup', asyn
   assert.equal(await updateCli(input, {}, settings), false);
   assert.equal(calls.lookups, 1);
   assert.equal(calls.questions.length, 2);
-  assert.deepEqual(statuses, [{ current: '0.2.0-alpha.7', latest: '0.2.0-alpha.10', updateAvailable: true, checkFailed: false }]);
+  assert.deepEqual(statuses, [{ current: '1.0.0', latest: '1.0.1', updateAvailable: true, checkFailed: false }]);
   assert.deepEqual(calls.installs, []);
   await updateCli(input, {}, { ...settings, now: settings.now + day });
   assert.equal(calls.lookups, 2);
@@ -110,25 +130,25 @@ test('skip continues the command and cached version avoids another lookup', asyn
 test('automatic check refreshes a cached current version and discovers a new release', async t => {
   const { input, settings, calls } = await fixture(t);
   await mkdir(path.dirname(settings.cacheFile), { recursive: true });
-  await writeFile(settings.cacheFile, JSON.stringify({ checkedAt: settings.now - 1, latest: settings.current, failed: false }));
+  await writeFile(settings.cacheFile, JSON.stringify({ channel: 'latest', checkedAt: settings.now - 1, latest: settings.current, failed: false }));
   const statuses = [];
   assert.equal(await updateCli(input, {}, { ...settings, fresh: true, onChecked: status => statuses.push(status) }), false);
   assert.equal(calls.lookups, 1);
   assert.equal(calls.questions.length, 1);
-  assert.deepEqual(statuses, [{ current: '0.2.0-alpha.7', latest: '0.2.0-alpha.10', updateAvailable: true, checkFailed: false }]);
+  assert.deepEqual(statuses, [{ current: '1.0.0', latest: '1.0.1', updateAvailable: true, checkFailed: false }]);
 });
 
 test('skip until next version suppresses that release and prompts for the next one', async t => {
   const { input, settings, calls } = await fixture(t, 'skip-version');
   await updateCli(input, {}, settings);
-  assert.equal(JSON.parse(await readFile(settings.cacheFile, 'utf8')).skippedVersion, '0.2.0-alpha.10');
+  assert.equal(JSON.parse(await readFile(settings.cacheFile, 'utf8')).skippedVersion, '1.0.1');
   assert.match(calls.questions[0], /1\. Update\n\s+2\. Skip\n\s+3\. Skip Until Next Version/);
   assert.equal(await updateCli(input, {}, { ...settings, fresh: true, now: settings.now + 1 }), false);
   assert.equal(calls.questions.length, 1);
-  settings.getLatest = async () => { calls.lookups++; return '0.2.0-alpha.11'; };
+  settings.getLatest = async () => { calls.lookups++; return '1.0.2'; };
   assert.equal(await updateCli(input, {}, { ...settings, fresh: true, now: settings.now + 2 }), false);
   assert.equal(calls.questions.length, 2);
-  assert.equal(JSON.parse(await readFile(settings.cacheFile, 'utf8')).skippedVersion, '0.2.0-alpha.11');
+  assert.equal(JSON.parse(await readFile(settings.cacheFile, 'utf8')).skippedVersion, '1.0.2');
   assert.equal(calls.lookups, 3);
 });
 
@@ -136,15 +156,15 @@ test('explicit update installs immediately without confirmation', async t => {
   const { input, settings, calls } = await fixture(t);
   assert.equal(await updateCli(input, {}, { ...settings, automatic: false }), true);
   assert.equal(calls.questions.length, 0);
-  assert.deepEqual(calls.installs, ['0.2.0-alpha.10']);
-  assert.match(calls.logs[0], /npm install -g @nexia\/cli@0\.2\.0-alpha\.10/);
+  assert.deepEqual(calls.installs, ['1.0.1']);
+  assert.match(calls.logs[0], /npm install -g @nexia\/cli@1\.0\.1/);
 });
 
 test('automatic update returns a stop signal only after installing the displayed version', async t => {
   const { input, settings, calls } = await fixture(t, 'update');
   assert.equal(await updateCli(input, {}, settings), true);
-  assert.deepEqual(calls.installs, ['0.2.0-alpha.10']);
-  assert.match(calls.logs.at(-1), /0.2.0-alpha.10/);
+  assert.deepEqual(calls.installs, ['1.0.1']);
+  assert.match(calls.logs.at(-1), /1.0.1/);
 });
 
 test('automation, dry runs, explicit yes and source checkouts never auto-check', async t => {
@@ -165,7 +185,7 @@ test('network failures are cached and fail open only for automatic checks', asyn
   assert.equal(await updateCli(input, {}, { ...settings, onChecked: status => statuses.push(status) }), false);
   assert.equal(calls.lookups, 1);
   assert.equal(statuses.length, 2);
-  assert.ok(statuses.every(status => status.current === '0.2.0-alpha.7' && status.latest === null && status.checkFailed));
+  assert.ok(statuses.every(status => status.current === '1.0.0' && status.latest === null && status.checkFailed));
   await assert.rejects(updateCli(input, {}, { ...settings, automatic: false }), /offline/);
   assert.deepEqual(calls.installs, []);
 });
@@ -174,7 +194,7 @@ test('corrupt or unwritable cache does not block the original command', async t 
   const { input, settings } = await fixture(t);
   await writeFile(settings.cacheFile, '{broken');
   assert.equal(await updateCli(input, {}, settings), false);
-  assert.equal(JSON.parse(await readFile(settings.cacheFile, 'utf8')).latest, '0.2.0-alpha.10');
+  assert.equal(JSON.parse(await readFile(settings.cacheFile, 'utf8')).latest, '1.0.1');
   assert.equal(await updateCli(input, {}, { ...settings, cacheFile: path.join(settings.cacheFile, 'impossible') }), false);
 });
 
@@ -184,15 +204,15 @@ test('explicit dry run only previews while noninteractive update installs direct
   await updateCli(dry, { 'dry-run': true }, { ...settings, automatic: false });
   await assert.rejects(readFile(settings.cacheFile), { code: 'ENOENT' });
   assert.deepEqual(calls.installs, []);
-  assert.match(calls.logs[0], /npm install -g @nexia\/cli@0\.2\.0-alpha\.10/);
+  assert.match(calls.logs[0], /npm install -g @nexia\/cli@1\.0\.1/);
   const unattended = createInput({ 'no-interactive': true }, { output: { write() {} } });
   assert.equal(await updateCli(unattended, {}, { ...settings, automatic: false }), true);
-  assert.deepEqual(calls.installs, ['0.2.0-alpha.10']);
+  assert.deepEqual(calls.installs, ['1.0.1']);
 });
 
 test('current or newer installed versions do not prompt or downgrade', async t => {
   const { input, settings, calls } = await fixture(t, 'update');
-  for (const current of ['0.2.0-alpha.10', '0.2.0', '1.0.0']) assert.equal(await updateCli(input, {}, { ...settings, current }), false);
+  for (const current of ['1.0.1', '1.0.2', '2.0.0']) assert.equal(await updateCli(input, {}, { ...settings, current }), false);
   assert.equal(calls.questions.length, 0);
   assert.deepEqual(calls.installs, []);
 });

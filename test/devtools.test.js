@@ -66,7 +66,8 @@ const fs = require('node:fs');
 fs.writeFileSync(process.env.INSTALL_LOG, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), home: process.env.COMPOSER_HOME }));
 fs.mkdirSync('vendor/bin', { recursive: true });
 fs.writeFileSync('vendor/bin/nexia-app', '<?php // installed generator');
-fs.writeFileSync('composer.lock', JSON.stringify({ packages: [{ name: 'nexia-cloud-os/devtools', version: '0.1.0' }] }));
+fs.writeFileSync(process.env.COMPOSER.replace(/json$/, 'lock'), JSON.stringify({ packages: [{ name: 'nexia-cloud-os/devtools', version: '0.1.0' }] }));
+if (fs.existsSync('fail-install')) process.exit(1);
 `, { mode: 0o755 });
   const invoke = (args, cwd = root) => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cli, ...args], { cwd, env: { ...process.env, PATH: bin, NEXIA_CONFIG_HOME: config, INSTALL_LOG: log }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -78,7 +79,7 @@ fs.writeFileSync('composer.lock', JSON.stringify({ packages: [{ name: 'nexia-clo
   });
   let result = await invoke(['setup', '--devtools', '--dry-run']);
   assert.equal(result.code, 0, result.output);
-  assert.match(result.output, /New installations use \^1\.0/);
+  assert.match(result.output, /Managed generators \^1\.0/);
   result = await invoke(['setup', '--upgrade-devtools', '--yes']);
   assert.notEqual(result.code, 0);
   assert.match(result.output, /--devtools --upgrade-devtools/);
@@ -126,6 +127,21 @@ fs.writeFileSync('composer.lock', JSON.stringify({ packages: [{ name: 'nexia-clo
     assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).require['nexia-cloud-os/devtools'], version);
   }
   await writeFile(manifestPath, JSON.stringify({ require: { 'nexia-cloud-os/devtools': '^0.2.12' } }));
+  const original = await readFile(manifestPath, 'utf8');
+  const lockPath = path.join(installed.cwd, 'composer.lock');
+  const originalLock = JSON.stringify({ packages: [{ name: 'nexia-cloud-os/devtools', version: '0.2.12' }] });
+  await writeFile(lockPath, originalLock);
+  const fail = path.join(installed.cwd, 'fail-install');
+  await writeFile(fail, '');
+  result = await invoke(['setup', '--devtools', '--dry-run']);
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /Preserving generator constraint \^0\.2\.12/);
+  result = await invoke(['setup', '--devtools', '--upgrade-devtools', '--yes']);
+  assert.equal(result.code, 1);
+  assert.match(result.output, /generator installation failed/);
+  assert.equal(await readFile(manifestPath, 'utf8'), original);
+  assert.equal(await readFile(lockPath, 'utf8'), originalLock);
+  await rm(fail);
   result = await invoke(['setup', '--devtools', '--upgrade-devtools', '--yes']);
   assert.equal(result.code, 0, result.output);
   const upgraded = JSON.parse(await readFile(manifestPath, 'utf8'));

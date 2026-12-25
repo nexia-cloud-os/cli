@@ -1,7 +1,7 @@
 import { paint } from './terminal.js';
 // Public command vocabulary. PHP generator command names remain implementation details.
 export const commands = {
-  update: { description: ['Update the CLI from npm (alpha)', 'npm에서 CLI 업데이트 (alpha)'], options: ['dry-run', 'yes'] },
+  update: { description: ['Update the CLI from npm', 'npm에서 CLI 업데이트'], options: ['dry-run', 'yes'] },
   docs: { description: ['Read the App development starting guide', '앱 개발 시작 가이드 읽기'], options: ['locale', 'json'] },
   'docs search': { argument: 'query', description: ['Search public developer documentation', '공개 개발 문서 검색'], options: ['locale', 'json'] },
   'docs read': { argument: 'document-id', description: ['Read a public document as Markdown', '공개 문서를 Markdown으로 읽기'], options: ['locale', 'json'] },
@@ -39,6 +39,8 @@ export const commands = {
 };
 export const groups = { create: ['project', 'app'], make: ['resource', 'page'], db: ['migrate', 'status', 'access', 'local', 'rollback', 'reset', 'refresh', 'fresh', 'seed'] };
 export const booleanOptions = new Set(['help', 'version', 'no-interactive', 'yes', 'json', 'dry-run', 'no-browser', 'devtools', 'upgrade-devtools', 'container', 'verbose', 'database', 'frontend', 'navigation', 'record', 'pretend', 'seed', 'revoke', 'retry']);
+const knownOptions = new Set([...booleanOptions, ...Object.values(commands).flatMap(command => command.options)]);
+const parents = new Set(Object.keys(commands).filter(name => name.includes(' ')).map(name => name.split(' ')[0]));
 export const optionDescriptions = {
   step: 'One batch per migration (migrate), or the number to roll back',
   batch: 'Migration batch to roll back', pretend: 'Preview SQL without executing migrations',
@@ -81,8 +83,7 @@ export function parseCommand(argv) {
     let key = normalized.slice(2, equal < 0 ? undefined : equal), value;
     const negative = ['no-navigation', 'no-record'].includes(key);
     if (negative) key = key.slice(3);
-    const known = booleanOptions.has(key) || Object.values(commands).some(command => command.options.includes(key));
-    if (!known) throw new InputError(`Unknown option: --${key}`);
+    if (!knownOptions.has(key)) throw new InputError(`Unknown option: --${key}`);
     if (booleanOptions.has(key) || (key === 'step' && argv.includes('db') && argv.includes('migrate'))) {
       if (equal >= 0) throw new InputError(`--${key} does not take a value.`);
       value = !negative;
@@ -97,8 +98,7 @@ export function parseCommand(argv) {
   if (words[0] === 'help') { words.shift(); options.help = true; }
   if (Object.hasOwn(retired, words[0])) throw new InputError(`Use nexia ${retired[words[0]]}. ${words[0]} is no longer a command.`);
   let name = words.shift() || '';
-  if (Object.hasOwn(groups, name) && words.length) name += ` ${words.shift()}`;
-  else if (['submit', 'dev', 'docs'].includes(name) && words.length) name += ` ${words.shift()}`;
+  if (parents.has(name) && words.length) name += ` ${words.shift()}`;
   if (name && !Object.hasOwn(commands, name) && !Object.hasOwn(groups, name)) throw new InputError(`Unknown command: ${name}. Run nexia help.`);
   const definition = Object.hasOwn(commands, name) ? commands[name] : undefined;
   if (definition && words.length > (definition.argument ? 1 : 0)) throw new InputError(`Use nexia ${name}${definition.argument ? ` [${definition.argument}]` : ''}. Run from the intended folder; use --app to select an App.`);

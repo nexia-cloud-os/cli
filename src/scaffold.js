@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { lstat, realpath, readFile } from 'node:fs/promises';
-import { discoverApps, findWorkspace } from './workspace.js';
+import { discoverApps, findWorkspace, matchingApps } from './workspace.js';
 import { InputError } from './commands.js';
 import { message } from './input.js';
 
@@ -36,7 +36,7 @@ export async function appTargets(options, input, { all = false } = {}) {
   const { apps, errors } = await discoverApps(workspace.root);
   const problems = errors.map(item => `${item.directory}: ${item.message}`).join('\n');
   if (options.app) {
-    const matches = apps.filter(app => app.key === options.app || app.name === options.app);
+    const matches = matchingApps(apps, options.app);
     if (matches.length !== 1) throw new InputError(`Choose one App: ${apps.map(app => app.name).join(', ')}`);
     return [matches[0].directory];
   }

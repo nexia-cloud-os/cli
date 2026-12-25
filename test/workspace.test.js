@@ -53,9 +53,12 @@ test('project discovery isolates immediate Apps and rejects ambiguous identities
   await assert.rejects(resolveAppDirectory(root), /Select an App/);
   assert.equal((await discoverApps(root)).apps.length, 2);
   await app('Duplicate', 'example-people');
+  await app('Third', 'example-people');
   const discovered = await discoverApps(root);
   assert.deepEqual(discovered.apps.map(app => app.name), ['Payroll']);
-  assert.equal(discovered.errors.length, 2);
+  assert.equal(discovered.errors.length, 3);
+  await app('example-payroll', 'another-app');
+  await assert.rejects(resolveAppDirectory(root, 'example-payroll'), /Select an App/);
   await assert.rejects(bindWorkspace(root, { endpoint, project: { id: '22222222-2222-4222-8222-222222222222' } }), /already connected/);
   await assert.rejects(bindWorkspace(people, { endpoint, project }), /outside an App/);
 });

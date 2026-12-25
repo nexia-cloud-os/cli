@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import pkg from '../package.json' with { type: 'json' };
 import { cleanupStatus } from './cleanup-status.js';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -105,7 +106,7 @@ let input, parsed, devReporter;
 try {
   parsed = parseCommand(process.argv.slice(2));
   let { name, argument, options } = parsed;
-  if (options.version) { const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')); console.log(pkg.version); }
+  if (options.version) console.log(pkg.version);
   else if (options.help || !name) {
     input = createInput(options);
     if (options.help || !await updateCli(input, options, { automatic: true })) console.log(helpText(name));
@@ -236,11 +237,11 @@ try {
         try { connection = await request(config, 'connection'); }
         catch (error) { if (error.status !== 401) throw error; }
       }
-      const appStatus = connection?.status === 'connected' && (!workspace || (workspace.project_id === connection.project?.id && workspace.endpoint === config.endpoint))
-        ? await request(config, 'apps') : { apps: [] };
-      const data = { apps: appStatus.apps, authenticated: connection?.status === 'connected', endpoint: config.endpoint, project: connection?.project || null,
+      const authenticated = connection?.status === 'connected';
+      const matches_folder = workspace ? connection?.project?.id === workspace.project_id && config.endpoint === workspace.endpoint : null;
+      const { apps } = authenticated && matches_folder !== false ? await request(config, 'apps') : { apps: [] };
+      const data = { apps, authenticated, matches_folder, endpoint: config.endpoint, project: connection?.project || null,
         folder: workspace ? { root: workspace.root, project_id: workspace.project_id } : null, app: currentApp,
-        matches_folder: workspace ? connection?.project?.id === workspace.project_id && config.endpoint === workspace.endpoint : null,
         sandbox: connection?.sandbox ? { id: connection.sandbox.id, status: connection.sandbox.status } : null };
       output(options, data, `${data.authenticated ? 'Authenticated' : 'Not authenticated — run nexia login'}\nPlatform: ${data.endpoint}\nProject: ${data.project?.name || '—'}\nFolder: ${workspace?.root || 'Not connected — run nexia connect'}\nApp: ${currentApp || '—'}\nSandbox: ${data.sandbox?.status || '—'}${data.matches_folder === false ? '\nFolder and login differ. Run nexia login from this project.' : ''}\n${formatAppStatus(data.apps)}\nLocal sessions and ports: nexia ps`);
     } else if (name === 'ps' || name === 'stop') {
