@@ -6,46 +6,63 @@ import { onPath } from './setup.js';
 
 const toolDirectory = () => path.resolve(process.env.NEXIA_CONFIG_HOME || path.join(os.homedir(), '.config', 'nexia'), 'tools', 'devtools');
 const devtoolsPackage = 'nexia-cloud-os/devtools';
-const devtoolsVersion = '^0.2.12';
+const devtoolsVersion = '^1.0';
 const previousPackages = ['nexia/devtools', 'nexia/app-devtools'];
 
-export async function installDevtools({ dryRun = false, log = console.log } = {}) {
+export async function installDevtools({ dryRun = false, upgrade = false, log = console.log } = {}) {
   const directory = toolDirectory();
   log(`Install the PHP generators in ${directory}. Existing Apps and global Composer configuration are not changed.`);
+  const manifestPath = path.join(directory, 'composer.json');
+  const lockPath = path.join(directory, 'composer.lock');
+  const readOptional = file => readFile(file, 'utf8').catch(error => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  const previous = await readOptional(manifestPath);
+  const manifest = previous === null ? { config: { 'allow-plugins': false } } : JSON.parse(previous);
+  manifest.require ??= {};
+  const previousVersion = previousPackages.map(name => manifest.require[name]).find(version => version !== undefined);
+  const selectedVersion = manifest.require[devtoolsPackage] ?? previousVersion;
+  const managed = !selectedVersion || upgrade || selectedVersion === manifest.extra?.['nexia-managed-devtools']
+    || ['*', '^0.1', '^0.2'].includes(selectedVersion);
+  manifest.require[devtoolsPackage] = managed ? devtoolsVersion : selectedVersion;
+  if (managed) manifest.extra = { ...manifest.extra, 'nexia-managed-devtools': devtoolsVersion };
+  else if (manifest.extra) delete manifest.extra['nexia-managed-devtools'];
+  log(managed ? `Managed generators ${devtoolsVersion} (${upgrade ? 'explicit upgrade' : 'CLI default'}).`
+    : `Preserving generator constraint ${selectedVersion}. Use nexia setup --devtools --upgrade-devtools to select ${devtoolsVersion}.`);
+  for (const name of previousPackages) delete manifest.require[name];
+  const previousLock = await readOptional(lockPath);
+  const lock = previousLock === null ? null : JSON.parse(previousLock);
+  const previousLocked = previousPackages.filter(name => lock?.packages?.some(pkg => pkg.name === name));
   if (dryRun) return;
   const composer = await onPath('composer');
   if (!composer || !await onPath('php')) throw new Error('Install PHP 8.5.12+ and Composer first, then run nexia setup --devtools.');
   await mkdir(directory, { recursive: true, mode: 0o700 });
-  try {
-    await writeFile(path.join(directory, 'composer.json'), JSON.stringify({ require: { [devtoolsPackage]: devtoolsVersion }, config: { 'allow-plugins': false } }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-  } catch (error) { if (error.code !== 'EEXIST') throw error; }
-  const manifestPath = path.join(directory, 'composer.json');
-  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-  const previousManifest = JSON.stringify(manifest);
-  manifest.require ??= {};
-  const previousVersion = previousPackages.map(name => manifest.require[name]).find(version => version !== undefined);
-  const selectedVersion = manifest.require[devtoolsPackage] ?? previousVersion;
-  manifest.require[devtoolsPackage] = !selectedVersion || selectedVersion === '*' || ['^0.1', '^0.2'].includes(selectedVersion) ? devtoolsVersion : selectedVersion;
-  for (const name of previousPackages) delete manifest.require[name];
-  if (JSON.stringify(manifest) !== previousManifest) {
-    await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
-  }
-  const lock = await readFile(path.join(directory, 'composer.lock'), 'utf8').then(JSON.parse).catch(error => {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  });
-  const previousLocked = previousPackages.filter(name => lock?.packages?.some(pkg => pkg.name === name));
   const operation = lock
     ? ['update', devtoolsPackage, ...previousLocked, '--with-all-dependencies', '--minimal-changes']
     : ['install'];
-  const env = { ...process.env, COMPOSER_HOME: path.join(directory, 'composer-home') };
-  for (const key of ['COMPOSER', 'COMPOSER_VENDOR_DIR', 'COMPOSER_BIN_DIR']) delete env[key];
-  await new Promise((resolve, reject) => {
-    const child = spawn(composer, [...operation, '--no-interaction', '--no-scripts', '--no-plugins', '--prefer-dist'], { cwd: directory, env, shell: false, stdio: 'inherit' });
-    child.once('error', reject);
-    child.once('close', code => code === 0 ? resolve() : reject(new Error('PHP generator installation failed. Resolve the Composer error above and rerun nexia setup --devtools.')));
-  });
-  await realpath(path.join(directory, 'vendor/bin/nexia-app'));
+  // Composer can rewrite its lock before failing. Keep both original files until the binary is ready.
+  const staging = await mkdtemp(path.join(directory, '.install-'));
+  const stagedManifest = path.join(staging, 'composer.json');
+  const stagedLock = path.join(staging, 'composer.lock');
+  const env = { ...process.env, COMPOSER: stagedManifest, COMPOSER_HOME: path.join(directory, 'composer-home') };
+  delete env.COMPOSER_VENDOR_DIR;
+  delete env.COMPOSER_BIN_DIR;
+  try {
+    await writeFile(stagedManifest, JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
+    if (previousLock !== null) await writeFile(stagedLock, previousLock, { mode: 0o600 });
+    await new Promise((resolve, reject) => {
+      const child = spawn(composer, [...operation, '--no-interaction', '--no-scripts', '--no-plugins', '--prefer-dist'], { cwd: directory, env, shell: false, stdio: 'inherit' });
+      child.once('error', reject);
+      child.once('close', code => code === 0 ? resolve() : reject(new Error('PHP generator installation failed. Resolve the Composer error above and rerun nexia setup --devtools.')));
+    });
+    await realpath(path.join(directory, 'vendor/bin/nexia-app'));
+    if (await readOptional(manifestPath) !== previous || await readOptional(lockPath) !== previousLock) {
+      throw new Error('Generator settings changed during setup. Review them and rerun nexia setup --devtools.');
+    }
+    await rename(stagedLock, lockPath);
+    await rename(stagedManifest, manifestPath);
+  } finally { await rm(staging, { recursive: true, force: true }); }
   log('PHP generators are ready. Use nexia create app, nexia make resource and nexia make page.');
 }
 

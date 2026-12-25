@@ -1,6 +1,6 @@
 {
   "name": "@nexia/cli",
-  "version": "0.2.0-alpha.70",
+  "version": "1.0.0",
   "license": "UNLICENSED",
   "repository": {
     "type": "git",
@@ -8,7 +8,7 @@
   },
   "publishConfig": {
     "access": "public",
-    "tag": "alpha",
+    "tag": "latest",
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Nexia local app development tools",

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCommand, helpText } from '../src/commands.js';
+import { stripVTControlCharacters } from 'node:util';
+import { commands, parseCommand, helpText } from '../src/commands.js';
 import { createInput, Cancelled } from '../src/input.js';
 import { generatorArguments } from '../src/scaffold.js';
 import { execFile } from 'node:child_process';
@@ -19,6 +20,14 @@ test('command errors link to troubleshooting without corrupting JSON output', as
       }
       return true;
     });
+  }
+});
+
+test('every public command parses and appears once in the help index', () => {
+  const index = stripVTControlCharacters(helpText()).split('\n').map(line => line.trim().split(/\s{2,}/)[0]);
+  for (const name of Object.keys(commands)) {
+    assert.equal(parseCommand([...name.split(' '), '--help']).name, name);
+    assert.equal(index.filter(item => item === name).length, 1, name);
   }
 });
 

@@ -1,5 +1,10 @@
 # Nexia Project
 
+Nexia will soon support only Laravel and React SDK versions 1.0 and later.
+The exact end date for 0.x support will be announced separately.
+Check Core and runtime compatibility before switching. See the
+[SDK migration guide](https://developers.nexia.to/docs/app-sdk-overview).
+
 ## Connected project
 
 - Project name: {{ projectName }}
