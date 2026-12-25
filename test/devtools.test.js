@@ -66,7 +66,8 @@ const fs = require('node:fs');
 fs.writeFileSync(process.env.INSTALL_LOG, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), home: process.env.COMPOSER_HOME }));
 fs.mkdirSync('vendor/bin', { recursive: true });
 fs.writeFileSync('vendor/bin/nexia-app', '<?php // installed generator');
-fs.writeFileSync('composer.lock', JSON.stringify({ packages: [{ name: 'nexia-cloud-os/devtools', version: '0.1.0' }] }));
+fs.writeFileSync(process.env.COMPOSER.replace(/json$/, 'lock'), JSON.stringify({ packages: [{ name: 'nexia-cloud-os/devtools', version: '0.1.0' }] }));
+if (fs.existsSync('fail-install')) process.exit(1);
 `, { mode: 0o755 });
   const invoke = (args, cwd = root) => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cli, ...args], { cwd, env: { ...process.env, PATH: bin, NEXIA_CONFIG_HOME: config, INSTALL_LOG: log }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -78,6 +79,10 @@ fs.writeFileSync('composer.lock', JSON.stringify({ packages: [{ name: 'nexia-clo
   });
   let result = await invoke(['setup', '--devtools', '--dry-run']);
   assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /Managed generators \^1\.0/);
+  result = await invoke(['setup', '--upgrade-devtools', '--yes']);
+  assert.notEqual(result.code, 0);
+  assert.match(result.output, /--devtools --upgrade-devtools/);
   await assert.rejects(readFile(log), { code: 'ENOENT' });
   result = await invoke(['setup', '--devtools', '--yes']);
   assert.equal(result.code, 0, result.output);
@@ -87,21 +92,21 @@ fs.writeFileSync('composer.lock', JSON.stringify({ packages: [{ name: 'nexia-clo
   assert.equal(installed.home, path.join(config, 'tools/devtools/composer-home'));
   assert.deepEqual(JSON.parse(await readFile(path.join(installed.cwd, 'composer.json'), 'utf8')).config, { 'allow-plugins': false });
   const manifestPath = path.join(installed.cwd, 'composer.json');
-  assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).require['nexia-cloud-os/devtools'], '^0.2.12');
+  assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).require['nexia-cloud-os/devtools'], '^1.0');
   await writeFile(manifestPath, JSON.stringify({ require: { 'nexia/app-devtools': '*', 'example/keep': '^1' }, config: { 'allow-plugins': false } }));
   result = await invoke(['setup', '--devtools', '--yes']);
   assert.equal(result.code, 0, result.output);
-  assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')).require, { 'nexia-cloud-os/devtools': '^0.2.12', 'example/keep': '^1' });
+  assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')).require, { 'nexia-cloud-os/devtools': '^1.0', 'example/keep': '^1' });
   assert.deepEqual(JSON.parse(await readFile(log, 'utf8')).args.slice(0, 4), ['update', 'nexia-cloud-os/devtools', '--with-all-dependencies', '--minimal-changes']);
   // Upgrade the CLI-managed default from the previous generator line.
   await writeFile(manifestPath, JSON.stringify({ require: { 'nexia-cloud-os/devtools': '^0.1', 'example/keep': '^1' } }));
   result = await invoke(['setup', '--devtools', '--yes']);
   assert.equal(result.code, 0, result.output);
-  assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')).require, { 'nexia-cloud-os/devtools': '^0.2.12', 'example/keep': '^1' });
+  assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')).require, { 'nexia-cloud-os/devtools': '^1.0', 'example/keep': '^1' });
   await writeFile(manifestPath, JSON.stringify({ require: { 'nexia-cloud-os/devtools': '^0.2' } }));
   result = await invoke(['setup', '--devtools', '--yes']);
   assert.equal(result.code, 0, result.output);
-  assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).require['nexia-cloud-os/devtools'], '^0.2.12');
+  assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).require['nexia-cloud-os/devtools'], '^1.0');
   // A second setup updates the existing lock; it does not silently reinstall the old version.
   result = await invoke(['setup', '--devtools', '--yes']);
   assert.equal(result.code, 0, result.output);
@@ -111,9 +116,38 @@ fs.writeFileSync('composer.lock', JSON.stringify({ packages: [{ name: 'nexia-clo
     await writeFile(path.join(installed.cwd, 'composer.lock'), JSON.stringify({ packages: [{ name: oldName, version: '0.1.0' }] }));
     result = await invoke(['setup', '--devtools', '--yes']);
     assert.equal(result.code, 0, result.output);
-    assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')).require, { 'nexia-cloud-os/devtools': '^0.2.12', 'example/keep': '^1' });
+    assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')).require, { 'nexia-cloud-os/devtools': '^1.0', 'example/keep': '^1' });
     assert.deepEqual(JSON.parse(await readFile(log, 'utf8')).args.slice(0, 5), ['update', 'nexia-cloud-os/devtools', oldName, '--with-all-dependencies', '--minimal-changes']);
   }
+  // A previous default cannot be distinguished from an explicit constraint.
+  for (const version of ['^0.2.12', '0.2.9', '1.0.0']) {
+    await writeFile(manifestPath, JSON.stringify({ require: { 'nexia-cloud-os/devtools': version } }));
+    result = await invoke(['setup', '--devtools', '--yes']);
+    assert.equal(result.code, 0, result.output);
+    assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).require['nexia-cloud-os/devtools'], version);
+  }
+  await writeFile(manifestPath, JSON.stringify({ require: { 'nexia-cloud-os/devtools': '^0.2.12' } }));
+  const original = await readFile(manifestPath, 'utf8');
+  const lockPath = path.join(installed.cwd, 'composer.lock');
+  const originalLock = JSON.stringify({ packages: [{ name: 'nexia-cloud-os/devtools', version: '0.2.12' }] });
+  await writeFile(lockPath, originalLock);
+  const fail = path.join(installed.cwd, 'fail-install');
+  await writeFile(fail, '');
+  result = await invoke(['setup', '--devtools', '--dry-run']);
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /Preserving generator constraint \^0\.2\.12/);
+  result = await invoke(['setup', '--devtools', '--upgrade-devtools', '--yes']);
+  assert.equal(result.code, 1);
+  assert.match(result.output, /generator installation failed/);
+  assert.equal(await readFile(manifestPath, 'utf8'), original);
+  assert.equal(await readFile(lockPath, 'utf8'), originalLock);
+  await rm(fail);
+  result = await invoke(['setup', '--devtools', '--upgrade-devtools', '--yes']);
+  assert.equal(result.code, 0, result.output);
+  const upgraded = JSON.parse(await readFile(manifestPath, 'utf8'));
+  assert.equal(upgraded.require['nexia-cloud-os/devtools'], '^1.0');
+  assert.equal(upgraded.extra['nexia-managed-devtools'], '^1.0');
+  assert.match(result.output, /explicit upgrade/);
   // An explicit supported pin is preserved during name migration.
   await writeFile(manifestPath, JSON.stringify({ require: { 'nexia/devtools': '0.1.0' } }));
   result = await invoke(['setup', '--devtools', '--yes']);

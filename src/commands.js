@@ -1,11 +1,11 @@
 import { paint } from './terminal.js';
 // Public command vocabulary. PHP generator command names remain implementation details.
 export const commands = {
-  update: { description: ['Update the CLI from npm (alpha)', 'npm에서 CLI 업데이트 (alpha)'], options: ['dry-run', 'yes'] },
+  update: { description: ['Update the CLI from npm', 'npm에서 CLI 업데이트'], options: ['dry-run', 'yes'] },
   docs: { description: ['Read the App development starting guide', '앱 개발 시작 가이드 읽기'], options: ['locale', 'json'] },
   'docs search': { argument: 'query', description: ['Search public developer documentation', '공개 개발 문서 검색'], options: ['locale', 'json'] },
   'docs read': { argument: 'document-id', description: ['Read a public document as Markdown', '공개 문서를 Markdown으로 읽기'], options: ['locale', 'json'] },
-  setup: { description: ['Prepare PHP, Composer and App generators', 'PHP·Composer와 앱 생성 도구 준비'], options: ['devtools', 'dry-run', 'yes'] },
+  setup: { description: ['Prepare PHP, Composer and App generators', 'PHP·Composer와 앱 생성 도구 준비'], options: ['devtools', 'upgrade-devtools', 'dry-run', 'yes'] },
   'create project': { argument: 'directory', description: ['Create and connect a project', '프로젝트 생성·연결'], options: ['name', 'no-browser', 'yes'] },
   'create app': { argument: 'directory', description: ['Create a PHP/React App', 'PHP/React 앱 생성'], options: ['name', 'vendor', 'family', 'key', 'display-name', 'table-prefix', 'prerequisite', 'dry-run', 'yes'] },
   connect: { argument: 'project-id', description: ['Connect this folder to a project', '현재 폴더를 프로젝트에 연결'], options: ['no-browser', 'yes'] },
@@ -38,7 +38,9 @@ export const commands = {
   'submit retry': { argument: 'submission-id', description: ['Retry a retryable submission', '재시도 가능한 제출 재요청'], options: ['json', 'yes'] },
 };
 export const groups = { create: ['project', 'app'], make: ['resource', 'page'], db: ['migrate', 'status', 'access', 'local', 'rollback', 'reset', 'refresh', 'fresh', 'seed'] };
-export const booleanOptions = new Set(['help', 'version', 'no-interactive', 'yes', 'json', 'dry-run', 'no-browser', 'devtools', 'container', 'verbose', 'database', 'frontend', 'navigation', 'record', 'pretend', 'seed', 'revoke', 'retry']);
+export const booleanOptions = new Set(['help', 'version', 'no-interactive', 'yes', 'json', 'dry-run', 'no-browser', 'devtools', 'upgrade-devtools', 'container', 'verbose', 'database', 'frontend', 'navigation', 'record', 'pretend', 'seed', 'revoke', 'retry']);
+const knownOptions = new Set([...booleanOptions, ...Object.values(commands).flatMap(command => command.options)]);
+const parents = new Set(Object.keys(commands).filter(name => name.includes(' ')).map(name => name.split(' ')[0]));
 export const optionDescriptions = {
   step: 'One batch per migration (migrate), or the number to roll back',
   batch: 'Migration batch to roll back', pretend: 'Preview SQL without executing migrations',
@@ -63,7 +65,7 @@ export const optionDescriptions = {
   container: 'Listen for container development', tag: 'Existing version tag, e.g. v1.0.0', 'request-id': 'UUID for resuming the same request',
   operation: 'Inspect an existing sandbox App preparation by UUID',
   retry: 'Explicitly retry a failed sandbox App preparation',
-  'no-browser': 'Print the approval URL without opening a browser', devtools: 'Install generators only',
+  'no-browser': 'Print the approval URL without opening a browser', devtools: 'Install generators only', 'upgrade-devtools': 'Use with --devtools to replace the generator constraint with ^1.0',
   'dry-run': 'Show the plan without writing', yes: 'Accept final confirmation, not missing input',
   json: 'JSON result on stdout; no prompts', 'no-interactive': 'Never prompt; missing required values fail',
   verbose: 'Include general development logs',
@@ -81,8 +83,7 @@ export function parseCommand(argv) {
     let key = normalized.slice(2, equal < 0 ? undefined : equal), value;
     const negative = ['no-navigation', 'no-record'].includes(key);
     if (negative) key = key.slice(3);
-    const known = booleanOptions.has(key) || Object.values(commands).some(command => command.options.includes(key));
-    if (!known) throw new InputError(`Unknown option: --${key}`);
+    if (!knownOptions.has(key)) throw new InputError(`Unknown option: --${key}`);
     if (booleanOptions.has(key) || (key === 'step' && argv.includes('db') && argv.includes('migrate'))) {
       if (equal >= 0) throw new InputError(`--${key} does not take a value.`);
       value = !negative;
@@ -97,8 +98,7 @@ export function parseCommand(argv) {
   if (words[0] === 'help') { words.shift(); options.help = true; }
   if (Object.hasOwn(retired, words[0])) throw new InputError(`Use nexia ${retired[words[0]]}. ${words[0]} is no longer a command.`);
   let name = words.shift() || '';
-  if (Object.hasOwn(groups, name) && words.length) name += ` ${words.shift()}`;
-  else if (['submit', 'dev', 'docs'].includes(name) && words.length) name += ` ${words.shift()}`;
+  if (parents.has(name) && words.length) name += ` ${words.shift()}`;
   if (name && !Object.hasOwn(commands, name) && !Object.hasOwn(groups, name)) throw new InputError(`Unknown command: ${name}. Run nexia help.`);
   const definition = Object.hasOwn(commands, name) ? commands[name] : undefined;
   if (definition && words.length > (definition.argument ? 1 : 0)) throw new InputError(`Use nexia ${name}${definition.argument ? ` [${definition.argument}]` : ''}. Run from the intended folder; use --app to select an App.`);
@@ -108,6 +108,7 @@ export function parseCommand(argv) {
   return { name, argument: words[0], options };
 }
 export function validateOptions(name, options) {
+  if (name === 'setup' && options['upgrade-devtools'] && !options.devtools) throw new InputError('Use nexia setup --devtools --upgrade-devtools to replace the generator constraint.');
   if (name === 'db access' && options.revoke && options.ip) throw new InputError('--revoke cannot be combined with --ip.');
   if (!['dev', 'dev config'].includes(name) && Array.isArray(options.app)) throw new InputError('Only nexia dev and nexia dev config support repeated --app.');
   const allowed = [...commands[name].options, 'help', 'no-interactive'];

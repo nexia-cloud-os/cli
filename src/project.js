@@ -1,3 +1,4 @@
+import pkg from '../package.json' with { type: 'json' };
 import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { validateManifest } from '@nexia/dev-protocol';
@@ -6,7 +7,7 @@ import { validateManifest } from '@nexia/dev-protocol';
 export async function assertStaticProject(directory) {
   try { await lstat(path.join(directory, 'composer.json')); }
   catch (error) { if (error.code === 'ENOENT') return; throw error; }
-  throw new Error('This directory contains a PHP package. the static path cannot run or submit its server code. Keep composer.json; use Native nexia dev and nexia submit --tag v1.0.0 --version <version> on a configured platform.');
+  throw new Error('This directory contains a PHP package. The static path cannot run or submit its server code. Keep composer.json; use Native nexia dev and nexia submit --tag v1.0.0 on a configured platform.');
 }
 
 export async function readManifest(directory) {
@@ -50,7 +51,7 @@ export async function validateProject(directory) {
 
 export async function initProject(directory) {
   const target = path.resolve(directory);
-  const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  const { version } = pkg;
   // Exclusive directory creation makes any existing target a safe failure.
   await mkdir(target, { recursive: false });
   await mkdir(path.join(target, 'public'));

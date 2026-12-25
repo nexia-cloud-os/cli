@@ -6,10 +6,12 @@ import { promisify, stripVTControlCharacters } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { onPath } from './setup.js';
 import { message } from './input.js';
+import pkg from '../package.json' with { type: 'json' };
 
 const packageRoot = fileURLToPath(new URL('../', import.meta.url));
 const day = 24 * 60 * 60 * 1000;
-const manual = 'npm install -g @nexia/cli@alpha';
+const channel = pkg.publishConfig.tag;
+const manual = `npm install -g @nexia/cli@${channel}`;
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*))?(?:\+[\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*)?$/;
 function parts(version) {
   if (typeof version !== 'string' || version.length > 200) return null;
@@ -17,6 +19,14 @@ function parts(version) {
   if (!match || match[4]?.split('.').some(item => /^\d+$/.test(item) && item.length > 1 && item[0] === '0')) return null;
   return [...match.slice(1, 4).map(BigInt), match[4]?.split('.')];
 }
+export function releaseTag(version) {
+  const parsed = parts(version);
+  if (!parsed || version.includes('+')) return null;
+  const prerelease = parsed[3];
+  if (!prerelease) return 'latest';
+  return prerelease.length === 2 && prerelease[0] === 'alpha' && /^\d+$/.test(prerelease[1]) ? 'alpha' : null;
+}
+
 export function isNewer(candidate, current) {
   const a = parts(candidate), b = parts(current);
   if (!a || !b) return false;
@@ -35,14 +45,18 @@ export function isNewer(candidate, current) {
 
 export async function latestVersion(fetcher = fetch) {
   const options = () => ({ redirect: 'error', signal: AbortSignal.timeout(2000) });
-  const response = await fetcher('https://registry.npmjs.org/@nexia%2fcli/alpha', options());
+  const response = await fetcher(`https://registry.npmjs.org/@nexia%2fcli/${channel}`, options());
   if (!response.ok) throw new Error(`npm registry: HTTP ${response.status}`);
   const data = await response.json();
-  if (data.name !== '@nexia/cli' || !parts(data.version)) throw new Error('Invalid CLI version from npm registry.');
+  const tag = releaseTag(data.version);
+  if (data.name !== pkg.name || !tag) throw new Error('Invalid CLI version from npm registry.');
+  // Before the first stable publication npm's latest tag can still point at an alpha.
+  if (channel === 'latest' && tag === 'alpha') return null;
+  if (tag !== channel) throw new Error('Invalid CLI channel from npm registry.');
   const exact = await fetcher(`https://registry.npmjs.org/@nexia%2fcli/${encodeURIComponent(data.version)}`, options());
   if (!exact.ok) throw new Error(`npm registry: ${data.version} is not installable yet (HTTP ${exact.status})`);
   const published = await exact.json();
-  if (published.name !== '@nexia/cli' || published.version !== data.version) throw new Error('Invalid CLI release from npm registry.');
+  if (published.name !== pkg.name || published.version !== data.version) throw new Error('Invalid CLI release from npm registry.');
   return data.version;
 }
 
@@ -85,28 +99,29 @@ export async function updateCli(input, options = {}, {
   installedGlobally = path.normalize(packageRoot).replace(/[\\/]$/, '').endsWith(path.join('node_modules', '@nexia', 'cli')),
 } = {}) {
   if (automatic && (!input.interactive || env.CI || options.json || options['no-interactive'] || options['dry-run'] || options.yes || !installedGlobally)) return false;
-  current ??= JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
+  current ??= pkg.version;
   let cache = {};
   if (automatic) {
     try { cache = JSON.parse(await readFile(cacheFile, 'utf8')) || {}; } catch {}
   }
   const recent = value => Number.isFinite(value) && value <= now && now - value < day;
-  const recentCheck = automatic && recent(cache.checkedAt);
-  let latest = recentCheck && parts(cache.latest) ? cache.latest : null;
-  let checkFailed = recentCheck && !latest;
-  if (fresh) { latest = null; checkFailed = false; }
-  if (!latest && !(recentCheck && !fresh)) {
+  const recentCheck = automatic && !fresh && cache.channel === channel && recent(cache.checkedAt)
+    && (cache.latest === null || releaseTag(cache.latest) === channel);
+  let latest = recentCheck ? cache.latest : null;
+  let checkFailed = recentCheck && cache.failed === true;
+  if (!recentCheck) {
     try { latest = await getLatest(); }
     catch (error) {
       checkFailed = true;
       if (!automatic) throw new Error(`Could not check CLI updates: ${error.message}. Retry nexia update or run ${manual}.`);
     }
-    cache = { ...cache, checkedAt: now, latest, failed: checkFailed };
+    cache = { ...cache, channel, checkedAt: now, latest, failed: checkFailed };
     if (automatic) await saveCache();
   }
-  onChecked({ current, latest, updateAvailable: Boolean(latest && isNewer(latest, current)), checkFailed });
-  if (!latest || !isNewer(latest, current)) {
-    if (!automatic) log(message(`No newer alpha release (installed: ${current}).`, `새 alpha 버전이 없습니다 (설치 버전: ${current}).`));
+  const updateAvailable = isNewer(latest, current);
+  onChecked({ current, latest, updateAvailable, checkFailed });
+  if (!updateAvailable) {
+    if (!automatic) log(message(`No newer CLI release (installed: ${current}).`, `새 CLI 버전이 없습니다 (설치 버전: ${current}).`));
     return false;
   }
   if (automatic && cache.skippedVersion === latest) return false;

@@ -96,7 +96,9 @@ export async function workspaceDev(workspace, { signal, verbose = false, port = 
         throw new Error('Project or login changed. Restart dev for the intended project.');
       }
       const discovered = await discoverApps(workspace.root);
+      const invalidJson = new Set();
       for (const error of discovered.errors) {
+        if (error.code === 'INVALID_JSON') invalidJson.add(error.directory);
         reportFailure(error.directory, path.basename(error.directory), error);
       }
       const apps = filterDevApps(discovered.apps, selector);
@@ -106,9 +108,9 @@ export async function workspaceDev(workspace, { signal, verbose = false, port = 
         messages.set(`queued:${app.directory}`, 'queued');
         output.task(app.name, 'pending', 'Queued for local and remote development');
       }
+      const selectedKeys = new Map(apps.map(app => [app.directory, app.key]));
       for (const [directory, worker] of workers) {
-        if (!apps.some(app => app.directory === directory && app.key === worker.key)
-            && !discovered.errors.some(error => error.directory === directory && error.code === 'INVALID_JSON')) {
+        if (selectedKeys.get(directory) !== worker.key && !invalidJson.has(directory)) {
           worker.controller.abort(); await worker.done; workers.delete(directory);
           report(directory, path.basename(directory), 'stopped', 'Local watch removed; remote data retained');
         }

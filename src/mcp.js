@@ -1,3 +1,4 @@
+import pkg from '../package.json' with { type: 'json' };
 import { createInterface } from 'node:readline';
 import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
@@ -22,7 +23,7 @@ export async function serveMcp(directory, input = process.stdin, output = proces
     }
     if (message.id === undefined) continue;
     const response = { jsonrpc: '2.0', id: message.id };
-    if (message.method === 'initialize') response.result = { protocolVersion: '2024-11-05', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'nexia-local', version: '0.1.0-alpha.1' } };
+    if (message.method === 'initialize') response.result = { protocolVersion: '2024-11-05', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'nexia-local', version: pkg.version } };
     else if (message.method === 'ping') response.result = {};
     else if (message.method === 'tools/list') response.result = { tools };
     else if (message.method === 'tools/call') {

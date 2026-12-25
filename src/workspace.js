@@ -58,7 +58,7 @@ export async function bindWorkspace(directory, { endpoint, project }) {
 
 // Only immediate children; never traverse cloned dependencies or linked directories.
 export async function discoverApps(root) {
-  const apps = [], errors = [];
+  const apps = [], errors = [], seen = new Set(), duplicates = new Set();
   for (const entry of await readdir(root, { withFileTypes: true })) {
     if (!entry.isDirectory() || entry.name.startsWith('.') || ['node_modules', 'vendor', 'dist'].includes(entry.name)) continue;
     const directory = path.join(root, entry.name);
@@ -68,15 +68,19 @@ export async function discoverApps(root) {
       if (manifest.schema_version !== '2' || manifest.runtime !== 'laravel') throw new Error('Project dev supports native PHP/React Apps; run legacy browser Apps separately.');
       const composer = await json(path.join(directory, 'composer.json'));
       if (!composer?.name || !/^[a-z][a-z0-9-]{0,62}$/.test(manifest.app?.app_key ?? '')) throw new Error('App metadata is incomplete.');
-      apps.push({ directory, name: entry.name, key: manifest.app.app_key, manifest });
+      const key = manifest.app.app_key;
+      if (seen.has(key)) duplicates.add(key);
+      seen.add(key);
+      apps.push({ directory, name: entry.name, key, manifest });
     } catch (error) { errors.push({ directory, message: error.message, ...(error.code ? { code: error.code } : {}) }); }
   }
-  const duplicates = new Set(apps.filter(app => apps.some(other => other !== app && other.key === app.key)).map(app => app.key));
   return {
     apps: apps.filter(app => !duplicates.has(app.key)).sort((a, b) => a.name.localeCompare(b.name)),
     errors: [...errors, ...apps.filter(app => duplicates.has(app.key)).map(app => ({ directory: app.directory, message: `Duplicate App key ${app.key}; neither copy will run.` }))],
   };
 }
+
+export const matchingApps = (apps, selector) => apps.filter(app => app.name === selector || app.key === selector);
 
 export async function resolveAppDirectory(directory, selector) {
   const absolute = path.resolve(directory);
@@ -86,8 +90,8 @@ export async function resolveAppDirectory(directory, selector) {
     return absolute;
   }
   const { apps, errors } = await discoverApps(workspace.root);
-  const matches = apps.filter(app => selector ? app.name === selector || app.key === selector
-    : absolute === app.directory || absolute.startsWith(app.directory + path.sep));
+  const matches = selector ? matchingApps(apps, selector)
+    : apps.filter(app => absolute === app.directory || absolute.startsWith(app.directory + path.sep));
   if (matches.length !== 1) throw new Error(`Select an App with --app <folder-or-key>, or run inside its directory.${errors.length ? ` ${errors.map(error => error.message).join(' ')}` : ''}`);
   return matches[0].directory;
 }
