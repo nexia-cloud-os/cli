@@ -43,6 +43,13 @@ test('CLI owns prompts and delegates existing generator flags without reading lo
   const appCall = JSON.parse((await readFile(log, 'utf8')).trim().split('\n').at(-1));
   assert.deepEqual(appCall.slice(1), ['make:app', 'Sample', '--directory', path.join(await realpath(root), 'sample'), '--vendor', 'example', '--family', 'work', '--key', 'sample', '--table-prefix', 'sample', '--display-name', 'Sample', '--dry-run', '--no-interaction']);
   assert.doesNotMatch(result.output, /install App dependencies/);
+  result = await invoke(['create', 'app', 'candidate', '--vendor', 'example', '--family', 'work', '--sdk', '2', '--dry-run', '--yes'], bin, root);
+  assert.equal(result.code, 0, result.output);
+  const candidate = JSON.parse((await readFile(log, 'utf8')).trim().split('\n').at(-1));
+  assert.deepEqual(candidate.slice(-4), ['--sdk', '2', '--dry-run', '--no-interaction']);
+  result = await invoke(['create', 'app', 'candidate', '--sdk', '1 || 2'], bin, root);
+  assert.equal(result.code, 2);
+  assert.match(result.output, /single SDK generation/);
 
   await writeFile(path.join(app, 'nexia-app'), '<?php // must not run', { mode: 0o755 });
   result = await invoke(['make', 'resource', 'Request', '--label-ko', '신청', '--yes'], app);
@@ -100,6 +107,30 @@ if (fs.existsSync('fail-install')) process.exit(1);
   assert.equal(result.code, 0, result.output);
   assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')).require, { 'nexia-cloud-os/devtools': '^1.0', 'example/keep': '^1' });
   assert.deepEqual(JSON.parse(await readFile(log, 'utf8')).args.slice(0, 4), ['update', 'nexia-cloud-os/devtools', '--with-all-dependencies', '--minimal-changes']);
+  // SDK 2 is explicit and must also update the Laravel SDK behind the checker.
+  for (const args of [['--sdk', '2'], ['--devtools', '--sdk', '3']]) {
+    result = await invoke(['setup', ...args, '--yes']);
+    assert.notEqual(result.code, 0);
+  }
+  for (const args of [['--sdk', '2'], []]) {
+    result = await invoke(['setup', '--devtools', ...args, '--yes']);
+    assert.equal(result.code, 0, result.output);
+    assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')).require,
+      { 'nexia-cloud-os/devtools': '^2.0', 'nexia-cloud-os/sdk-laravel': '^2.0', 'example/keep': '^1' });
+  }
+  const managed = await readFile(manifestPath, 'utf8');
+  const pinned = JSON.parse(managed);
+  pinned.require['nexia-cloud-os/sdk-laravel'] = '^1.0';
+  await writeFile(manifestPath, JSON.stringify(pinned));
+  result = await invoke(['setup', '--devtools', '--yes']);
+  assert.notEqual(result.code, 0);
+  assert.match(result.output, /pinned Laravel SDK/);
+  assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')), pinned);
+  await writeFile(manifestPath, managed);
+  result = await invoke(['setup', '--devtools', '--sdk', '1', '--yes']);
+  assert.equal(result.code, 0, result.output);
+  assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')).require,
+    { 'nexia-cloud-os/devtools': '^1.0', 'example/keep': '^1' });
   // Upgrade the CLI-managed default from the previous generator line.
   await writeFile(manifestPath, JSON.stringify({ require: { 'nexia-cloud-os/devtools': '^0.1', 'example/keep': '^1' } }));
   result = await invoke(['setup', '--devtools', '--yes']);
@@ -130,6 +161,10 @@ if (fs.existsSync('fail-install')) process.exit(1);
   }
   await writeFile(manifestPath, JSON.stringify({ require: { 'nexia-cloud-os/devtools': '^0.2.12' } }));
   const original = await readFile(manifestPath, 'utf8');
+  result = await invoke(['setup', '--devtools', '--sdk', '2', '--yes']);
+  assert.notEqual(result.code, 0);
+  assert.match(result.output, /--upgrade-devtools --sdk 2/);
+  assert.equal(await readFile(manifestPath, 'utf8'), original);
   const lockPath = path.join(installed.cwd, 'composer.lock');
   const originalLock = JSON.stringify({ packages: [{ name: 'nexia-cloud-os/devtools', version: '0.2.12' }] });
   await writeFile(lockPath, originalLock);

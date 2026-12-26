@@ -1,8 +1,8 @@
 # Nexia Project
 
-Nexia will soon support only Laravel and React SDK versions 1.0 and later.
-The exact end date for 0.x support will be announced separately.
-Check Core and runtime compatibility before switching. See the
+Keep the SDK versions pinned by existing Apps, including 0.x, until their
+target hosts support the replacement. SDK 2.0 is a candidate. Check both
+Laravel and React requirements before switching. See the
 [SDK migration guide](https://developers.nexia.to/docs/app-sdk-overview).
 
 ## Connected project
@@ -13,6 +13,14 @@ Check Core and runtime compatibility before switching. See the
 
 ## Workspace
 
+- Review each App's PHP and React requirements and locks separately.
+  A shared project can include different SDK generations. Updating the CLI
+  or generators does not migrate App code. For a new 2.0 candidate App,
+  verify host and package availability, run `nexia setup --devtools --sdk 2`,
+  then pass `--sdk 2` to `nexia create app`.
+  For SDK 2, use the read-only Eloquent models for directory reads and
+  `ResourceReferenceQueries` for cross-App reads. Reject direct use of
+  retired Directory contracts and internal adapters.
 - Each App is an independent Git repository in an immediate child folder.
   Do not nest projects. Read each App's AGENTS.md, nexia.json and docs.
 - Preserve unrelated changes, App identities, bindings and sandbox data.

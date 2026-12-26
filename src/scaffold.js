@@ -61,6 +61,7 @@ export async function appPlan(argument, options, input) {
   const directory = path.resolve(workspace?.root || process.cwd(), folder);
   try { await lstat(directory); throw new InputError(`Destination already exists: ${directory}`); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   const values = {};
+  if (options.sdk !== undefined) values.sdk = options.sdk;
   values.name = await input.text('name', message('Code name (PHP class, e.g. People)', '코드 이름 (PHP 클래스, 예: People)'), { defaultValue: studly(folder), required: true, validate: isClass });
   values.vendor = await input.text('vendor', message('Package owner (Composer/npm vendor, e.g. acme)', '패키지 소유자 (Composer/npm vendor, 예: acme)'), { required: true, validate: isKey });
   values.key = await input.text('key', message('Stable App key', '앱 식별자'), { defaultValue: kebab(values.name), required: true, validate: isKey });
