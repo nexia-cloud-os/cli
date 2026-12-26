@@ -1,8 +1,12 @@
 # Nexia CLI
 
-Nexia will soon support only Laravel and React SDK versions 1.0 and later.
-The exact end date for 0.x support will be announced separately.
-Check Core and runtime compatibility before switching. See the
+Keep the SDK versions pinned by existing Apps, including 0.x, until their
+target hosts support the replacement. SDK 2.0 is a candidate. Its directory
+reads use read-only Eloquent models. Replace direct Directory calls and
+validate the App before changing its lock. Check both
+Laravel and React requirements before switching. For SDK 2, `nexia check`
+requires matching `@nexia/sdk` peer and development entries and reports
+moved imports. Run `npm run typecheck` and `npm run build` separately. See the
 [SDK migration guide](https://developers.nexia.to/docs/app-sdk-overview).
 
 During development, the platform automatically cleans up unused old source
@@ -56,6 +60,17 @@ host support, use `nexia setup --devtools --upgrade-devtools` to replace the
 generator constraint explicitly. Use `--dry-run` to see the selected range.
 If Composer fails, the previous manifest and lock stay in place. Rerun setup
 to repair any partially installed vendor files before using the generators.
+
+**New Apps only.** With the candidate CLI and a source for the 2.x packages,
+run `nexia setup --devtools --sdk 2` to install Devtools and its Laravel SDK
+together. Plain generator setup keeps that managed selection. To return to
+1.x, run `nexia setup --devtools --sdk 1`. Preview the new App with
+`nexia create app workshop --vendor acme --family other --sdk 2 --dry-run`.
+Omit `--dry-run` to write the reviewed files. The CLI checks that the generated
+PHP requirement and both React SDK entries match the requested generation
+before it exposes the directory. Omitting `--sdk` leaves the generator default
+in place. The published setup channel does not install candidate packages.
+Use a compatible host and package sources before installing the App.
 
 Plain `setup` asks whether to also install/upgrade Homebrew
 PHP and Composer on macOS, shows the plan and requires confirmation. Existing

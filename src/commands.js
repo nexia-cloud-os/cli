@@ -5,9 +5,9 @@ export const commands = {
   docs: { description: ['Read the App development starting guide', '앱 개발 시작 가이드 읽기'], options: ['locale', 'json'] },
   'docs search': { argument: 'query', description: ['Search public developer documentation', '공개 개발 문서 검색'], options: ['locale', 'json'] },
   'docs read': { argument: 'document-id', description: ['Read a public document as Markdown', '공개 문서를 Markdown으로 읽기'], options: ['locale', 'json'] },
-  setup: { description: ['Prepare PHP, Composer and App generators', 'PHP·Composer와 앱 생성 도구 준비'], options: ['devtools', 'upgrade-devtools', 'dry-run', 'yes'] },
+  setup: { description: ['Prepare PHP, Composer and App generators', 'PHP·Composer와 앱 생성 도구 준비'], options: ['devtools', 'upgrade-devtools', 'sdk', 'dry-run', 'yes'] },
   'create project': { argument: 'directory', description: ['Create and connect a project', '프로젝트 생성·연결'], options: ['name', 'no-browser', 'yes'] },
-  'create app': { argument: 'directory', description: ['Create a PHP/React App', 'PHP/React 앱 생성'], options: ['name', 'vendor', 'family', 'key', 'display-name', 'table-prefix', 'prerequisite', 'dry-run', 'yes'] },
+  'create app': { argument: 'directory', description: ['Create a PHP/React App', 'PHP/React 앱 생성'], options: ['name', 'vendor', 'family', 'key', 'display-name', 'table-prefix', 'prerequisite', 'sdk', 'dry-run', 'yes'] },
   connect: { argument: 'project-id', description: ['Connect this folder to a project', '현재 폴더를 프로젝트에 연결'], options: ['no-browser', 'yes'] },
   login: { argument: 'project-id', description: ['Sign in again for the connected project', '연결된 프로젝트에 다시 로그인'], options: ['no-browser'] },
   logout: { description: ['Sign out of the CLI; keep project and sandbox data', 'CLI 로그아웃·프로젝트와 샌드박스 데이터 보존'], options: ['yes'] },
@@ -57,6 +57,7 @@ export const optionDescriptions = {
   app: 'App folder name or key', name: 'Project display name or App code name',
   vendor: 'Composer/npm package owner', family: 'App navigation family', key: 'Stable App key',
   'display-name': 'App display name', 'table-prefix': 'Database table prefix', prerequisite: 'Required App key (repeatable)',
+  sdk: 'SDK generation (1 or 2) for new Apps or setup --devtools. SDK 2 requires host support',
   'label-ko': 'Authored Korean label (required)', 'label-ko-plural': 'Korean list label',
   'label-zh': 'Chinese label; omitted uses English fallback', 'label-zh-plural': 'Chinese list label',
   'record-owner': 'legal_entity or tenant', navigation: 'Publish a menu entry', record: 'Include record read/edit screens',
@@ -65,7 +66,7 @@ export const optionDescriptions = {
   container: 'Listen for container development', tag: 'Existing version tag, e.g. v1.0.0', 'request-id': 'UUID for resuming the same request',
   operation: 'Inspect an existing sandbox App preparation by UUID',
   retry: 'Explicitly retry a failed sandbox App preparation',
-  'no-browser': 'Print the approval URL without opening a browser', devtools: 'Install generators only', 'upgrade-devtools': 'Use with --devtools to replace the generator constraint with ^1.0',
+  'no-browser': 'Print the approval URL without opening a browser', devtools: 'Install generators only', 'upgrade-devtools': 'Use with --devtools to replace a pinned generator constraint (default ^1.0, --sdk 2 for ^2.0)',
   'dry-run': 'Show the plan without writing', yes: 'Accept final confirmation, not missing input',
   json: 'JSON result on stdout; no prompts', 'no-interactive': 'Never prompt; missing required values fail',
   verbose: 'Include general development logs',
@@ -108,6 +109,8 @@ export function parseCommand(argv) {
   return { name, argument: words[0], options };
 }
 export function validateOptions(name, options) {
+  if (name === 'setup' && options.sdk !== undefined && !options.devtools) throw new InputError('Use --sdk with setup --devtools.');
+  if (['setup', 'create app'].includes(name) && options.sdk !== undefined && !['1', '2'].includes(options.sdk)) throw new InputError('Choose a single SDK generation with --sdk 1 or --sdk 2.');
   if (name === 'setup' && options['upgrade-devtools'] && !options.devtools) throw new InputError('Use nexia setup --devtools --upgrade-devtools to replace the generator constraint.');
   if (name === 'db access' && options.revoke && options.ip) throw new InputError('--revoke cannot be combined with --ip.');
   if (!['dev', 'dev config'].includes(name) && Array.isArray(options.app)) throw new InputError('Only nexia dev and nexia dev config support repeated --app.');
