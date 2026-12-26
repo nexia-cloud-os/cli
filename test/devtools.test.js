@@ -49,7 +49,9 @@ test('CLI owns prompts and delegates existing generator flags without reading lo
   assert.equal(result.code, 1); assert.match(result.output, /independently installed/);
   result = await invoke(['make', 'resource', 'Request', '--yes']);
   assert.equal(result.code, 2); assert.match(result.output, /label-ko/);
+  await writeFile(path.join(app, 'composer.json'), '{}');
   result = await invoke(['check']);
+  assert.match(result.output, /Source: .*2\/2000 files/);
   assert.equal(result.code, 0, result.output);
 });
 

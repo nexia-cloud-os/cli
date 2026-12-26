@@ -19,6 +19,7 @@ import { startDevSession, listDevSessions, stopDevSessions, formatSessions } fro
 import { workspaceDev } from './workspace-dev.js';
 import { testApp } from './app-tests.js';
 import { checkMigrationHistory } from './migration-history.js';
+import { sourceSnapshot } from './source-snapshot.js';
 import { nativeDev } from './native-dev.js';
 import { runDatabaseOperation, formatSeedingResult } from './database-operations.js';
 import { setupLocalDatabase } from './local-database.js';
@@ -267,8 +268,10 @@ try {
       let failed = false;
       for (const directory of targets) {
         log(`Check: ${directory}`);
-        try { await runDevtools(['validate', directory], directory); }
-        catch (error) { failed = true; log(error.message); }
+        try {
+          await sourceSnapshot(directory, { transfer: true, report: log });
+          await runDevtools(['validate', directory], directory);
+        } catch (error) { failed = true; log(error.message); }
       }
       if (failed) throw new Error('One or more App checks failed. See the results above.');
       console.info('[NEXIA_READ_BATCH_INFO] Registered route batching is checked during runtime catalog extraction, not source checks. Undeclared reads run individually; batching advice never blocks build or submission.');

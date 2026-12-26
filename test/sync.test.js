@@ -41,3 +41,29 @@ test('sync uses the bound project and sends private source without credentials',
   await assert.rejects(execute(process.execPath, syncArgs(root), options), /linked to another project/);
   assert.equal(calls.length, 3);
 });
+
+test('compact uploads require an advertised platform capability and keep manifests readable', async t => {
+  const { syncSource } = await import(syncModule);
+  const root = await mkdtemp(path.join(tmpdir(), 'nexia-compact-sync-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const id = '11111111-1111-4111-8111-111111111111', endpoint = 'https://example.test';
+  await mkdir(path.join(root, '.nexia'));
+  await mkdir(path.join(root, 'tests'));
+  await writeFile(path.join(root, '.nexia/project.json'), JSON.stringify({ endpoint, project_id: id }));
+  await writeFile(path.join(root, '.nexia/app.json'), JSON.stringify({ endpoint, id }));
+  await writeFile(path.join(root, 'composer.json'), JSON.stringify({ description: 'x'.repeat(500) }));
+  for (let i = 0; i < 8; i++) await writeFile(path.join(root, 'tests', `${i}.php`), Buffer.alloc(2 * 1024 * 1024, 65));
+  const capabilities = {};
+  const options = { config: { endpoint }, log() {}, send: async (_, route, request) => {
+    if (route === 'connection') return { project: { id }, status: 'connected', sandbox: { status: 'active' }, capabilities };
+    assert.equal(capabilities.source_snapshot_v2, true);
+    const { source } = request.body;
+    assert.equal(source.schema_version, 2);
+    assert.equal(source.files[0].encoding, undefined);
+    assert.equal(source.files[1].encoding, 'zlib');
+    return { revision: { id, digest: source.digest, file_count: source.files.length } };
+  } };
+  await assert.rejects(syncSource(root, options), /only accepts standard/);
+  capabilities.source_snapshot_v2 = true;
+  await syncSource(root, options);
+});

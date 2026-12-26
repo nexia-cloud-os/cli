@@ -284,3 +284,12 @@ test('updated inspection and frontend setup report distinct next steps', () => {
   assert.match(setup, /npm ci --ignore-scripts/);
   assert.match(setup, /did not run/);
 });
+
+test('source capacity failures point to local checks and a new tag', () => {
+  const output = formatSubmission({ submission: { id: 'example', tag: 'v1.0.0', status: 'failed', retryable: false,
+    failure: 'source_size_limit', failure_detail: { phase: 'source', code: 'source_size_limit', action: 'reduce_source' } } });
+  assert.match(output, /24 MiB/);
+  assert.match(output, /nexia check/);
+  assert.match(output, /new version tag/);
+  assert.doesNotMatch(output, /access permissions|submit retry/);
+});
