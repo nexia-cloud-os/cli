@@ -1,8 +1,11 @@
 import path from 'node:path';
+import { deflateSync } from 'node:zlib';
 import { constants } from 'node:fs';
 import { lstat, readdir, open, realpath, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 
+const MiB = 1024 * 1024;
+const maxFiles = 2000, maxFile = 2 * MiB, maxBytes = 24 * MiB, maxTransfer = 16 * MiB;
 const roots = new Set(['src', 'database', 'resources', 'routes', 'config', 'tests', 'public']);
 const files = new Set(['composer.json', 'composer.lock', 'package.json', 'package-lock.json', 'pnpm-lock.yaml', 'vite.config.ts', 'vite.config.js', 'vite.config.mjs', 'vitest.config.js', 'vitest.config.mjs', 'vitest.config.cjs', 'vitest.config.ts', 'vitest.config.mts', 'vitest.config.cts', 'tsconfig.json', 'phpunit.xml', 'nexia.json']);
 const extensions = new Set(['.php', '.json', '.ts', '.tsx', '.js', '.jsx', '.css', '.scss', '.html', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.woff', '.woff2', '.yaml', '.yml', '.xml']);
@@ -51,7 +54,7 @@ async function requireStableGit(directory) {
 }
 
 /** Explicit development snapshot; no scripts, credentials, dependencies or symlinks. */
-export async function sourceSnapshot(directory) {
+export async function sourceSnapshot(directory, { transfer = false, report } = {}) {
   const root = path.resolve(directory);
   await requireStableGit(root);
   if (!(await lstat(root)).isDirectory() || (await lstat(root)).isSymbolicLink()) throw new Error('App source must be a real directory.');
@@ -71,7 +74,10 @@ export async function sourceSnapshot(directory) {
       return;
     }
     if (!stat.isFile() || (!files.has(relative) && !extensions.has(path.extname(relative)))) throw new Error(`Unsupported source file: ${relative}`);
-    if (stat.size > 2 * 1024 * 1024 || total + stat.size > 16 * 1024 * 1024 || result.length >= 2000) throw new Error('Source snapshot exceeds 2000 files, 2 MiB per file, or 16 MiB total.');
+    if (stat.size > maxFile) throw new Error(`Source file ${relative} exceeds 2 MiB by ${stat.size - maxFile} bytes.`);
+    const excess = total + stat.size - maxBytes;
+    if (excess > 0) throw new Error(`Source snapshot exceeds 24 MiB total by at least ${excess} byte${excess === 1 ? '' : 's'} at ${relative}.`);
+    if (result.length >= maxFiles) throw new Error(`Source snapshot exceeds 2000 files at ${relative}.`);
     const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
     let bytes;
     try {
@@ -98,5 +104,53 @@ export async function sourceSnapshot(directory) {
   if (!result.some(file => file.path === 'composer.json')) throw new Error('Native source requires composer.json.');
   await requireStableGit(root);
   result.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
-  return { schema_version: 1, digest: sha256(result.map(file => `${file.path}\0${file.sha256}\n`).join('')), files: result };
+  const compact = transfer && total > maxTransfer;
+  // Estimate the compact budget before the format switch so healthy text-heavy Apps do not get a false warning.
+  const measurePacked = compact || (report && total >= 0.8 * maxTransfer);
+  let transferred = 0;
+  const sizes = [];
+  if (compact || report) {
+    for (const file of result) {
+      const size = Buffer.byteLength(file.content, 'base64');
+      if (report) sizes.push({ path: file.path, size });
+      let payload = size;
+      if (measurePacked && !['composer.json', 'package.json', 'nexia.json'].includes(file.path)) {
+        const compressed = deflateSync(Buffer.from(file.content, 'base64'), { level: 1 });
+        payload = Math.min(size, compressed.length);
+        if (compact && compressed.length < size) {
+          file.content = compressed.toString('base64');
+          file.encoding = 'zlib';
+        }
+      }
+      transferred += payload;
+    }
+  }
+  if (report) report(sourceBudget(sizes, total, transferred));
+  if (compact && transferred > maxTransfer) {
+    const excess = transferred - maxTransfer;
+    throw new Error(`Packed source exceeds 16 MiB by ${excess} byte${excess === 1 ? '' : 's'}. Check large assets and generated files.`);
+  }
+  return { schema_version: compact ? 2 : 1, digest: sha256(result.map(file => `${file.path}\0${file.sha256}\n`).join('')), files: result };
+}
+
+function sourceBudget(files, total, transferred) {
+  const groups = { application: 0, tests: 0, translations: 0 };
+  for (const { path, size } of files) {
+    const test = path.startsWith('tests/') || path.includes('/__tests__/') || /\.(test|spec)\.[jt]sx?$/.test(path);
+    groups[test ? 'tests' : path.startsWith('resources/lang/') ? 'translations' : 'application'] += size;
+  }
+  const largest = files.sort((a, b) => b.size - a.size).slice(0, 3);
+  const usage = Math.max(total / maxBytes, files.length / maxFiles, largest[0].size / maxFile,
+    transferred / maxTransfer);
+  const level = usage > 1 ? 'OVER LIMIT' : usage >= 0.9 ? 'WARNING' : usage >= 0.8 ? 'NOTICE' : 'OK';
+  const mib = bytes => (bytes / MiB).toFixed(2);
+  const budget = `${mib(transferred)}/16 MiB (${Math.abs(maxTransfer - transferred)} bytes ${transferred > maxTransfer ? 'over' : 'free'})`;
+  return [
+    `[${level}] Source: ${mib(total)}/24 MiB (${maxBytes - total} original bytes free), ${files.length}/2000 files. Largest file: ${mib(largest[0].size)}/2 MiB.`,
+    `Application ${mib(groups.application)} MiB, tests ${mib(groups.tests)} MiB, translations ${mib(groups.translations)} MiB.`,
+    total > maxTransfer ? `Packed: ${budget}. Requires compact snapshot support.`
+      : `Standard snapshot: ${maxTransfer - total} bytes before automatic compression.`
+        + (total >= 0.8 * maxTransfer ? ` Estimated packed size: ${budget}.` : ''),
+    'Largest files: ' + largest.map(file => `${file.path} (${file.size} bytes)`).join(', '),
+  ].join('\n');
 }

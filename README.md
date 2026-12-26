@@ -258,9 +258,16 @@ cleanup never removes App data.
 frontend watching. A registration conflict (HTTP 409) remains FAILED and is not
 automatically retried in the same dev session. Other Apps continue watching.
 Resolve the reported conflict and restart `nexia dev`; do not reset App data.
-A snapshot is limited to 2000 files, 2 MiB/file, 16 MiB total;
-it excludes secrets/dotfiles, dependencies and symlinks. Snapshot retention limits
-remain 100 revisions/512 MiB per sandbox. Data is never automatically reset.
+Run `nexia check` before tagging. It reports original bytes, the largest files,
+test and translation totals, and the remaining budget. Notices start at 80%
+and warnings at 90% of any limit. Near the format switch the check estimates
+packed size without changing the files. The local inventory and compression
+estimate can differ from the tagged files and server result.
+Snapshots allow 2,000 files and 2 MiB per file. Above 16 MiB of original source,
+a compatible platform accepts up to 24 MiB if file contents fit in 16 MiB
+after automatic compression. All tests count. GitHub separately caps the
+repository download at 64 MiB. Keep credentials outside source paths.
+Snapshot retention limits remain 100 revisions/512 MiB per sandbox. Data is never automatically reset.
 Stopping the local watcher retains data. Remote runtime management stays in
 Developers; a writer lease or pending preparation may prevent another writer.
 
