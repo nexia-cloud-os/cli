@@ -6,10 +6,10 @@ import { onPath } from './setup.js';
 
 const toolDirectory = () => path.resolve(process.env.NEXIA_CONFIG_HOME || path.join(os.homedir(), '.config', 'nexia'), 'tools', 'devtools');
 const devtoolsPackage = 'nexia-cloud-os/devtools';
-const devtoolsVersion = '^1.0';
+const laravelPackage = 'nexia-cloud-os/sdk-laravel';
 const previousPackages = ['nexia/devtools', 'nexia/app-devtools'];
 
-export async function installDevtools({ dryRun = false, upgrade = false, log = console.log } = {}) {
+export async function installDevtools({ sdk, dryRun = false, upgrade = false, log = console.log } = {}) {
   const directory = toolDirectory();
   log(`Install the PHP generators in ${directory}. Existing Apps and global Composer configuration are not changed.`);
   const manifestPath = path.join(directory, 'composer.json');
@@ -23,8 +23,26 @@ export async function installDevtools({ dryRun = false, upgrade = false, log = c
   manifest.require ??= {};
   const previousVersion = previousPackages.map(name => manifest.require[name]).find(version => version !== undefined);
   const selectedVersion = manifest.require[devtoolsPackage] ?? previousVersion;
+  const devtoolsVersion = sdk === '1' ? '^1.0' : '^2.0';
   const managed = !selectedVersion || upgrade || selectedVersion === manifest.extra?.['nexia-managed-devtools']
     || ['*', '^0.1', '^0.2'].includes(selectedVersion);
+  if (sdk && !managed && selectedVersion !== devtoolsVersion) {
+    throw new Error(`Preserving generator constraint ${selectedVersion}. To replace it, run nexia setup --devtools --upgrade-devtools --sdk ${sdk}.`);
+  }
+  // Only manage a Laravel constraint added by this CLI, never a user pin.
+  const sdkPin = manifest.require[laravelPackage];
+  const ownSdk = !sdkPin || manifest.extra?.['nexia-managed-sdk'] === sdkPin;
+  if ((managed || sdk) && ownSdk) {
+    if (devtoolsVersion === '^2.0') {
+      manifest.require[laravelPackage] = devtoolsVersion;
+      manifest.extra = { ...manifest.extra, 'nexia-managed-sdk': devtoolsVersion };
+    } else if (manifest.extra?.['nexia-managed-sdk']) {
+      delete manifest.require[laravelPackage];
+      delete manifest.extra['nexia-managed-sdk'];
+    }
+  } else if (managed && devtoolsVersion === '^2.0' && sdkPin !== '^2.0') {
+    throw new Error('Review the pinned Laravel SDK in the managed tools directory before selecting SDK 2.');
+  }
   manifest.require[devtoolsPackage] = managed ? devtoolsVersion : selectedVersion;
   if (managed) manifest.extra = { ...manifest.extra, 'nexia-managed-devtools': devtoolsVersion };
   else if (manifest.extra) delete manifest.extra['nexia-managed-devtools'];
@@ -82,6 +100,15 @@ export async function runDevtools(args, directory) {
   if (relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))) {
     throw new Error('Use an independently installed nexia-app executable, not a script inside the App directory.');
   }
+  // The 1.x generator only creates 1.x Apps and predates --sdk.
+  // Verify the installed tool before omitting the flag. The staged App is checked below.
+  const sdkIndex = args.indexOf('--sdk');
+  if (args[0] === 'make:app' && sdkIndex > 0 && args[sdkIndex + 1] === '1' && executable === managed) {
+    const lock = JSON.parse(await readFile(path.join(toolDirectory(), 'composer.lock'), 'utf8'));
+    if (lock.packages?.some(pkg => pkg.name === devtoolsPackage && /^v?1\./.test(pkg.version))) {
+      args = [...args.slice(0, sdkIndex), ...args.slice(sdkIndex + 2)];
+    }
+  }
   await new Promise((resolve, reject) => {
     const child = spawn('php', [executable, ...args, '--no-interaction'], { shell: false, stdio: 'inherit' });
     child.once('error', error => reject(new Error(`Cannot start PHP App generators: ${error.message}`)));
@@ -96,7 +123,7 @@ export async function initLaravelApp(directory, options, { generate = runDevtool
     throw new Error('Choose a new App directory. Existing files were not changed.');
   }
   const args = ['make:app', options.name || path.basename(directory), '--directory', directory];
-  for (const key of ['vendor', 'family', 'key', 'table-prefix', 'display-name']) {
+  for (const key of ['vendor', 'family', 'key', 'table-prefix', 'display-name', 'sdk']) {
     if (options[key] !== undefined) args.push(`--${key}`, options[key]);
   }
   for (const key of options.prerequisite || []) args.push('--prerequisite', key);
@@ -111,6 +138,12 @@ export async function initLaravelApp(directory, options, { generate = runDevtool
     for (const file of ['nexia.json', 'composer.json', 'package.json', 'resources/js/index.ts']) {
       const stat = await lstat(path.join(generated, file));
       if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('App generation did not complete.');
+    }
+    if (options.sdk !== undefined) {
+      const php = JSON.parse(await readFile(path.join(generated, 'composer.json'), 'utf8'));
+      const js = JSON.parse(await readFile(path.join(generated, 'package.json'), 'utf8'));
+      const ranges = [php.require?.['nexia-cloud-os/sdk-laravel'], js.peerDependencies?.['@nexia/sdk'], js.devDependencies?.['@nexia/sdk']];
+      if (ranges.some(range => range !== `^${options.sdk}.0`)) throw new Error('Generated SDK requirements do not match --sdk. Check the selected Devtools version.');
     }
     if (await lstat(directory).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })) throw new Error('App destination appeared during generation; it was preserved.');
     await rename(generated, directory);

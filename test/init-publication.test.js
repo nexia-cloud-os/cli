@@ -23,6 +23,8 @@ test('init publishes a complete App once and leaves no discoverable partial App 
   };
   await assert.rejects(initLaravelApp(target, options, { generate: async args => { await generate(args); throw new Error('Cancelled'); } }), /Cancelled/);
   assert.deepEqual(await readdir(root), []);
+  await assert.rejects(initLaravelApp(target, { ...options, sdk: '2' }, { generate }), /SDK requirements/);
+  assert.deepEqual(await readdir(root), []);
   await initLaravelApp(target, options, { generate });
   assert.deepEqual((await discoverApps(root)).apps.map(app => app.name), ['People']);
   await assert.rejects(initLaravelApp(target, options, { generate }), /Existing files/);

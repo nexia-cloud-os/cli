@@ -1,8 +1,12 @@
 # Nexia CLI
 
-Nexia will soon support only Laravel and React SDK versions 1.0 and later.
-The exact end date for 0.x support will be announced separately.
-Check Core and runtime compatibility before switching. See the
+Keep the SDK versions pinned by existing Apps, including 0.x, until their
+target hosts support the replacement. SDK 2.0 directory
+reads use read-only Eloquent models. Replace direct Directory calls and
+validate the App before changing its lock. Check both
+Laravel and React requirements before switching. For SDK 2, `nexia check`
+requires matching `@nexia/sdk` peer and development entries and reports
+moved imports. Run `npm run typecheck` and `npm run build` separately. See the
 [SDK migration guide](https://developers.nexia.to/docs/app-sdk-overview).
 
 During development, the platform automatically cleans up unused old source
@@ -49,13 +53,22 @@ to initialize its database. Run it again explicitly after writing new migrations
 file saves do not change the schema.
 
 `setup --devtools` installs/updates generators in the CLI-owned tools directory,
-leaving global Composer and existing App files unchanged. New installs use Devtools
-`^1.0`. Setup upgrades the old defaults `*`, `^0.1` and `^0.2`. Other unmarked
+leaving global Composer and existing App files unchanged. New installs use Devtools and Laravel SDK
+`^2.0`. Setup upgrades the old defaults `*`, `^0.1` and `^0.2`. Other unmarked
 constraints, including `^0.2.12` and exact pins, stay in place. After checking
 host support, use `nexia setup --devtools --upgrade-devtools` to replace the
 generator constraint explicitly. Use `--dry-run` to see the selected range.
 If Composer fails, the previous manifest and lock stay in place. Rerun setup
 to repair any partially installed vendor files before using the generators.
+
+**New Apps only.** CLI 2 and Devtools 2 default to SDK 2.
+Run `nexia setup --devtools`, then preview a new App with
+`nexia create app workshop --vendor acme --family other --dry-run`.
+Pass `--sdk 1` to the creation command for a 1.x App. Omit `--dry-run` to write
+the files. The CLI verifies the PHP requirement and both React SDK entries
+before exposing the directory. Check host support before installing.
+Use `nexia setup --devtools --sdk 1` only to select the older toolchain.
+A subsequent default setup upgrades CLI-managed tools to 2.x.
 
 Plain `setup` asks whether to also install/upgrade Homebrew
 PHP and Composer on macOS, shows the plan and requires confirmation. Existing
