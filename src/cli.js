@@ -157,7 +157,7 @@ try {
     } else if (name === 'setup') {
       const generatorsOnly = await input.boolean('devtools', message('Install App generators only? Choose No to also install/upgrade PHP and Composer (macOS).', '앱 생성 도구만 설치할까요? 아니요를 선택하면 PHP·Composer도 설치/업그레이드합니다 (macOS).'), false);
       if (!generatorsOnly && process.platform !== 'darwin') throw new InputError('Automatic system installation supports macOS only. Install PHP 8.5.12+ and Composer, then run nexia setup --devtools.');
-      const version = '^' + (options.sdk ?? '1') + '.0';
+      const version = '^' + (options.sdk ?? '2') + '.0';
       await input.confirm(options['upgrade-devtools'] || options.sdk
         ? message(`Select generators ${version}. Existing App files stay unchanged.`, `생성기 ${version}을 선택합니다. 기존 앱 파일은 유지됩니다.`)
         : generatorsOnly ? 'Install/update managed PHP App generators.' : 'Install/upgrade Homebrew PHP and Composer, then install/update managed App generators. Existing runtime versions may change.');

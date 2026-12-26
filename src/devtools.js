@@ -23,14 +23,12 @@ export async function installDevtools({ sdk, dryRun = false, upgrade = false, lo
   manifest.require ??= {};
   const previousVersion = previousPackages.map(name => manifest.require[name]).find(version => version !== undefined);
   const selectedVersion = manifest.require[devtoolsPackage] ?? previousVersion;
-  const keepCandidate = !upgrade && selectedVersion === '^2.0' && manifest.extra?.['nexia-managed-devtools'] === selectedVersion;
-  const devtoolsVersion = sdk ? `^${sdk}.0` : keepCandidate ? '^2.0' : '^1.0';
+  const devtoolsVersion = sdk === '1' ? '^1.0' : '^2.0';
   const managed = !selectedVersion || upgrade || selectedVersion === manifest.extra?.['nexia-managed-devtools']
     || ['*', '^0.1', '^0.2'].includes(selectedVersion);
   if (sdk && !managed && selectedVersion !== devtoolsVersion) {
     throw new Error(`Preserving generator constraint ${selectedVersion}. To replace it, run nexia setup --devtools --upgrade-devtools --sdk ${sdk}.`);
   }
-  // A minimal Composer update can keep Devtools 2 on its compatible 1.x SDK.
   // Only manage a Laravel constraint added by this CLI, never a user pin.
   const sdkPin = manifest.require[laravelPackage];
   const ownSdk = !sdkPin || manifest.extra?.['nexia-managed-sdk'] === sdkPin;
@@ -42,7 +40,7 @@ export async function installDevtools({ sdk, dryRun = false, upgrade = false, lo
       delete manifest.require[laravelPackage];
       delete manifest.extra['nexia-managed-sdk'];
     }
-  } else if ((sdk === '2' || keepCandidate) && sdkPin !== '^2.0') {
+  } else if (managed && devtoolsVersion === '^2.0' && sdkPin !== '^2.0') {
     throw new Error('Review the pinned Laravel SDK in the managed tools directory before selecting SDK 2.');
   }
   manifest.require[devtoolsPackage] = managed ? devtoolsVersion : selectedVersion;
@@ -101,6 +99,15 @@ export async function runDevtools(args, directory) {
   const relative = path.relative(root, executable);
   if (relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))) {
     throw new Error('Use an independently installed nexia-app executable, not a script inside the App directory.');
+  }
+  // The 1.x generator only creates 1.x Apps and predates --sdk.
+  // Verify the installed tool before omitting the flag. The staged App is checked below.
+  const sdkIndex = args.indexOf('--sdk');
+  if (args[0] === 'make:app' && sdkIndex > 0 && args[sdkIndex + 1] === '1' && executable === managed) {
+    const lock = JSON.parse(await readFile(path.join(toolDirectory(), 'composer.lock'), 'utf8'));
+    if (lock.packages?.some(pkg => pkg.name === devtoolsPackage && /^v?1\./.test(pkg.version))) {
+      args = [...args.slice(0, sdkIndex), ...args.slice(sdkIndex + 2)];
+    }
   }
   await new Promise((resolve, reject) => {
     const child = spawn('php', [executable, ...args, '--no-interaction'], { shell: false, stdio: 'inherit' });
