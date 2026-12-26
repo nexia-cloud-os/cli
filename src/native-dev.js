@@ -443,7 +443,7 @@ export async function nativeDev(directory, { signal, verbose = false, log = cons
           }
         }
         if (!operation || operation.status === 'completed' || cancelled || renewWriter) {
-          // ponytail: hash the bounded 16 MiB source tree; add incremental hashing only if measured watch cost warrants it.
+          // ponytail: hash the bounded source tree; add incremental hashing only if measured watch cost warrants it.
           const snapshot = await sourceSnapshot(directory);
           if (build && (!build.ready() || build.generation() !== frontendGeneration)) { continue; }
           const runtimeDigest = runtimeSourceDigest(snapshot);

@@ -3,6 +3,16 @@ import { InputError } from './commands.js';
 import { message } from './input.js';
 import { plain } from './terminal.js';
 
+const sourceGuidance = {
+  source_file_limit: 'A source file exceeds 2 MiB.',
+  source_count_limit: 'The snapshot contains more than 2,000 files.',
+  source_size_limit: 'Original source exceeds 24 MiB.',
+  source_transfer_limit: 'Packed source exceeds 16 MiB.',
+  source_archive_limit: 'The full GitHub download exceeds 64 MiB.',
+  source_tree_limit: 'The GitHub listing is incomplete or exceeds 10,000 entries.',
+  source_storage_unavailable: 'The platform could not store or verify the source. Keep this submission.',
+};
+
 const frontendGuidance = {
   DYNAMIC_IMPORT_UNRESOLVED: "Nexia cannot verify a runtime import path. Use fixed paths for every branch, including library fallbacks.",
   WORKER_INTEGRITY_MISMATCH: "The Worker is missing or its hash changed. Rebuild the Worker and App together without editing generated files.",
@@ -122,6 +132,7 @@ export function formatSubmission(result) {
       if (typeof detail[field] === 'string' && ((field === 'code' && importFailure) || /^[a-z][a-z0-9_]{0,79}$/.test(detail[field]))) lines.push(`Failure ${field}: ${detail[field]}`);
     }
     if (['source', 'images', 'inventory', 'build', 'export'].includes(detail.stage)) lines.push(`Failure stage: ${detail.stage}`);
+    if (typeof detail.code === 'string' && Object.hasOwn(sourceGuidance, detail.code)) lines.push(`Cause: ${sourceGuidance[detail.code]}`);
     const diagnostics = {
       process_failed: 'The build process failed.',
       process_timeout: 'The build process timed out.',
@@ -144,6 +155,7 @@ export function formatSubmission(result) {
       retry_existing: 'Retry the existing submission when it is ready.',
       wait: 'Check this submission again later.',
       inspect_checks: 'Inspect the failed checks below.',
+      reduce_source: 'Check the tagged source with nexia check. The GitHub archive also includes files outside the App snapshot.',
       check_repository_access: 'Check the repository and its access permissions.',
       contact_support: 'Contact support with this submission ID.',
     };
@@ -250,6 +262,8 @@ export function formatSubmission(result) {
         next = 'The platform is verifying whether the previous build execution has stopped. Check this submission later; do not create a new tag or duplicate submission. No administrator approval is required.';
       } else if (detail?.action === 'contact_support') {
         next = 'Share the submission ID and failure code with support. Do not include raw logs or credentials.';
+      } else if (detail?.action === 'reduce_source') {
+        next = 'Reduce the source size or file count, then submit a new version tag.';
       } else if (detail?.action === 'check_repository_access') {
         next = 'Check the connected repository, access permissions and pushed tag before retrying.';
       } else if (submission.retryable && submission.retry_ready !== true) {

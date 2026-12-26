@@ -81,7 +81,19 @@ test('native snapshot supports a complete App and retains file and byte ceilings
   await assert.rejects(sourceSnapshot(root), /2000 files/);
   await rm(path.join(root, 'src', 'extra.php'));
   for (let i = 0; i < 4; i++) await writeFile(path.join(root, 'src', `${i}.php`), Buffer.alloc(2 * 1024 * 1024, 32));
-  await assert.rejects(sourceSnapshot(root), /16 MiB total/);
+  const raw = await sourceSnapshot(root);
+  let report;
+  const packed = await sourceSnapshot(root, { transfer: true, report: message => { report = message; } });
+  assert.equal(packed.schema_version, 2);
+  assert.equal(packed.digest, raw.digest);
+  assert.match(report, /WARNING.*2000\/2000 files/);
+  assert.match(report, /Packed: /);
+  const { inflateSync } = await import('node:zlib');
+  const first = packed.files.find(file => file.path === 'src/0.php');
+  assert.equal(first.encoding, 'zlib');
+  assert.deepEqual(inflateSync(Buffer.from(first.content, 'base64')), Buffer.alloc(2 * 1024 * 1024, 32));
+  for (let i = 4; i < 8; i++) await writeFile(path.join(root, 'src', `${i}.php`), Buffer.alloc(2 * 1024 * 1024, 32));
+  await assert.rejects(sourceSnapshot(root), /24 MiB total/);
 });
 
 
@@ -124,4 +136,48 @@ test('invalid metadata JSON names the file without exposing its contents', async
   });
   await writeFile(path.join(root, 'composer.json'), '{}');
   assert.equal((await sourceSnapshot(root)).files.length, 1);
+});
+
+test('incompressible files cannot use extra source capacity and near-limit checks warn', async t => {
+  const { randomBytes } = await import('node:crypto');
+  const root = await mkdtemp(path.join(os.tmpdir(), 'nexia-source-wire-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, 'public'));
+  await writeFile(path.join(root, 'composer.json'), '{}');
+  const asset = randomBytes(2 * 1024 * 1024);
+  for (let i = 0; i < 8; i++) await writeFile(path.join(root, 'public', `${i}.png`), asset);
+  await assert.rejects(sourceSnapshot(root, { transfer: true }), /Packed source exceeds 16 MiB by 2 bytes\./);
+  await writeFile(path.join(root, 'public', '7.png'), asset.subarray(1));
+  await assert.rejects(sourceSnapshot(root, { transfer: true }), /Packed source exceeds 16 MiB by 1 byte\./);
+  await writeFile(path.join(root, 'public', '7.png'), asset.subarray(2));
+  let report;
+  const standard = await sourceSnapshot(root, { transfer: true, report: message => { report = message; } });
+  assert.equal(standard.schema_version, 1);
+  assert.match(report, /WARNING/);
+  assert.match(report, /0 bytes before automatic compression/);
+});
+
+test('compression estimates prevent false warnings at 16 MiB and preserve the original size ceiling', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'nexia-source-budget-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, 'tests'));
+  await writeFile(path.join(root, 'composer.json'), '{}');
+  const file = Buffer.alloc(1024 * 1024 - 1, 65);
+  for (let i = 0; i < 16; i++) await writeFile(path.join(root, 'tests', `${i}.php`), file);
+  let report;
+  const inspect = () => sourceSnapshot(root, { transfer: true, report: message => { report = message; } });
+  const standard = await inspect();
+  assert.equal(standard.schema_version, 1);
+  assert.equal(standard.files[1].encoding, undefined);
+  assert.match(report, /\[OK\][\s\S]*14 bytes before automatic compression. Estimated packed size/);
+  const extra = path.join(root, 'tests', 'extra.php');
+  await writeFile(extra, 'a'.repeat(15));
+  assert.equal((await inspect()).schema_version, 2);
+  assert.match(report, /\[OK\][\s\S]*Packed:/);
+  for (let i = 16; i < 24; i++) await writeFile(path.join(root, 'tests', `${i}.php`), file);
+  await writeFile(extra, 'a'.repeat(22));
+  assert.equal((await inspect()).schema_version, 2);
+  assert.match(report, /WARNING.*0 original bytes free/);
+  await writeFile(extra, 'a'.repeat(23));
+  await assert.rejects(inspect(), /24 MiB total by at least 1 byte/);
 });
