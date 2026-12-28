@@ -98,9 +98,13 @@ export async function runDatabaseOperation(directory, binding, { command, option
     const logs = formatDatabaseLogs(operation.database_result);
     if (logs) log(logs);
     if (operation.status !== 'completed') {
-      const next = operation.status === 'failed' && (operation.retry_allowed || !operation.started_at)
-        ? 'Fix the reported source error, then run the database command again with a new request ID.'
-        : preparationNextAction(operation);
+      const outcome = operation.database_result?.error?.outcome;
+      const needsCheck = outcome === 'unknown' || (operation.failure?.stage === 'seed' && outcome !== 'rolled_back');
+      const next = needsCheck
+        ? 'Check the original request and retained data before retrying. Do not repeat a write with an unknown outcome.'
+        : operation.status === 'failed' && (operation.retry_allowed || !operation.started_at)
+          ? 'Correct the reported cause and check for earlier committed steps before starting a new request.'
+          : preparationNextAction(operation);
       throw Object.assign(new Error(`${command}: ${operation.status} (${operation.id}).\n${preparationFailureDetails(operation.failure, operation.recovery_check)}${preparationLocation(operation, config.endpoint)}${next}${operation.database_result?.error ? `\n${formatDatabaseError(operation.database_result.error)}` : ''}`), { database_result: operation.database_result });
     }
     return { operation, request_id: requestId, ...(command === 'status' ? { last_operation: (await limitedRequest(route)).operation } : {}), ...(operation.database_result ? { database_result: operation.database_result } : {}) };
@@ -111,7 +115,11 @@ export async function runDatabaseOperation(directory, binding, { command, option
 }
 
 export function formatDatabaseError(error) {
-  return `${error.file ?? ''}${error.line ? `:${error.line}` : ''}: ${error.kind}${error.object ? ` (${error.object})` : ''}${error.sqlstate ? ` [${error.sqlstate}]` : ''}. ${error.outcome === 'rolled_back' ? 'This migration transaction was rolled back.' : 'The database outcome is not confirmed; inspect the schema before retrying.'}`;
+  const location = error.file ? `${error.file}${error.line ? `:${error.line}` : ''}: ` : '';
+  const outcome = error.outcome === 'rolled_back'
+    ? 'The failed database transaction was rolled back. Earlier commits are unaffected.'
+    : 'The database outcome is not confirmed. Check retained data before retrying.';
+  return `${location}${error.kind}${error.object ? ` (${error.object})` : ''}${error.sqlstate ? ` [${error.sqlstate}]` : ''}. ${outcome}`;
 }
 
 

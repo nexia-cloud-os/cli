@@ -8,6 +8,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { formatDatabaseError } from '../src/database-operations.js';
+
+test('database diagnostics distinguish a rolled-back transaction from an uncertain command', () => {
+  assert.match(formatDatabaseError({kind: 'app_error', outcome: 'rolled_back'}), /^app_error.*rolled back.*Earlier commits/);
+  assert.match(formatDatabaseError({kind: 'app_error', outcome: 'unknown'}), /not confirmed.*before retrying/);
+});
+
 const execute = promisify(execFile);
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 
@@ -254,7 +261,7 @@ test('database waiting survives throttling and failed shutdown without replaying
   });
   await assert.rejects(runDatabaseOperation(root, { config, app: { id }, project: { project_id: id }, connection }, {
     command: 'migrate', requestId, log: line => logs.push(line),
-  }), /Fix the reported source error/);
+  }), /Correct the reported cause and check for earlier committed steps/);
   assert.equal(posts, 3, 'only rejected submissions retry; accepted failed work never replays');
   assert.equal(polls, 2, 'wait for shutdown even when retry_safe is false');
   assert.equal(blockingPolls, 2, 'poll the blocking execution instead of repeating rejected POST requests');
