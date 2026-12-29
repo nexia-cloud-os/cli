@@ -4,6 +4,8 @@ import { message } from './input.js';
 import { plain } from './terminal.js';
 
 const sourceGuidance = {
+  php_sdk_binding_mismatch: 'Check the Laravel SDK requirement and lock against the tested runtime. If both match, ask support to verify the Core and Manager SDK versions.',
+  sdk_unsupported: 'Update both Laravel and React SDKs to ^2.0.0, regenerate the locks and submit a new version tag.',
   source_file_limit: 'A source file exceeds 2 MiB.',
   source_count_limit: 'The snapshot contains more than 2,000 files.',
   source_size_limit: 'Original source exceeds 24 MiB.',
@@ -20,7 +22,7 @@ const frontendGuidance = {
   FRONTEND_MODULE_MISSING: "A referenced file is missing from dist/frontend. Check the relative path, filename case and emitted chunks.",
   FRONTEND_EXTERNAL_IMPORT: "The host does not provide this import. Include the dependency in the App bundle and remove it from external modules.",
   FRONTEND_SYNTAX_ERROR: "The emitted JavaScript is not valid module syntax. Check the indicated position and the build target.",
-  SDK_VERSION_MISMATCH: "The SDK version is missing or inconsistent. Align @nexia/sdk in package.json and package-lock.json and run npm ci.",
+  SDK_VERSION_MISMATCH: "Use SDK ^2.0.0. Align @nexia/sdk in package.json and package-lock.json and run npm ci.",
   FRONTEND_MANIFEST_INVALID: "nexia-host.json does not match the App or its output. Check the App key and regenerate the manifest with the SDK build.",
   FRONTEND_IMPORT_LIMIT: "A host module exceeds 2,048 imported names. Remove unused imports and re-exports.",
 };
