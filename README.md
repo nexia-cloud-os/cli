@@ -1,7 +1,9 @@
 # Nexia CLI
 
 Use published Laravel and React SDK releases within the deployed platform's
-supported ranges. The current transition starts at 2.0.0. Development output
+supported ranges. Core 2.0.0 supports Laravel SDK 2.0.0 through 2.3.0
+and React SDK 2.0.0 through 2.4.0, inclusive. A `^2.0` constraint may
+resolve beyond the supported range. Verify both lockfiles. Development output
 lists browser ranges when the host provides them. Migrate existing Apps
 and regenerate both locks before development or submission. SDK 2.0 directory
 reads use read-only Eloquent models. Replace direct Directory calls and
@@ -65,7 +67,7 @@ both installed versions before running the managed generator.
 If Composer fails, the previous manifest and lock stay in place. Rerun setup
 to repair any partially installed vendor files before using the generators.
 
-**SDK 2 is required.** CLI 2 and Devtools 2 create SDK 2 Apps.
+**SDK 2 is required.** CLI 3 and Devtools 2 create SDK 2 Apps.
 Run `nexia setup --devtools`, then preview a new App with
 `nexia create app workshop --vendor acme --family other --dry-run`.
 Omit `--dry-run` to write the files. The CLI verifies the PHP requirement
