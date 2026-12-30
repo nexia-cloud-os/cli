@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { sourceSnapshot, runtimeSourceDigest } from '../src/source-snapshot.js';
+import { sourceFingerprint, sourceSnapshot, runtimeSourceDigest } from '../src/source-snapshot.js';
 
 test('native snapshot is deterministic, bounded and excludes local secrets and dependencies', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'nexia-source-'));
@@ -18,12 +18,17 @@ test('native snapshot is deterministic, bounded and excludes local secrets and d
     const first = await sourceSnapshot(root);
     assert.deepEqual(first.files.map(file => file.path), ['composer.json', 'src/Example.php', 'vite.config.mjs']);
     assert.deepEqual(await sourceSnapshot(root), first);
+    const fingerprint = await sourceFingerprint(root);
+    assert.equal(fingerprint.digest, first.digest);
+    assert.equal(runtimeSourceDigest(fingerprint), runtimeSourceDigest(first));
+    assert.ok(fingerprint.files.every(file => !('content' in file)));
     await writeFile(path.join(root, 'vite.config.mjs'), 'export default { build: {} };');
     assert.notEqual((await sourceSnapshot(root)).digest, first.digest);
     await writeFile(path.join(root, 'src', 'Example.php'), '<?php // changed');
     assert.notEqual((await sourceSnapshot(root)).digest, first.digest);
     await symlink(path.join(root, '.env'), path.join(root, 'src', 'Leak.php'));
     await assert.rejects(sourceSnapshot(root), /symlinks/);
+    await assert.rejects(sourceFingerprint(root), /symlinks/);
     await rm(path.join(root, 'src', 'Leak.php'));
     await writeFile(path.join(root, 'src', 'huge.php'), Buffer.alloc(2 * 1024 * 1024 + 1));
     await assert.rejects(sourceSnapshot(root), /exceeds/);

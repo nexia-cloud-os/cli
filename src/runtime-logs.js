@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { request } from './connection.js';
 import { devLog } from './dev-log.js';
 
-export const nextRuntimeLogDelay = (current, changed, interval) => changed ? interval : Math.min(Math.max(interval, 30000), current * 2);
+export const nextRuntimeLogDelay = (current, changed, interval) => changed ? interval : Math.min(Math.max(interval, 30000), current * 3);
 
 export function watchRuntimeLogs(config, operation, { log, signal, interval = 2000, verbose = false, archive = null }) {
   const controller = new AbortController();

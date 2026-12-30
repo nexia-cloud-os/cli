@@ -9,7 +9,7 @@ import { preparationFailureDetails, preparationLocation, preparationNextAction, 
 import { lstat, readFile, writeFile, rename } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readConnection, request, sourceWaitDetails, validateEndpoint } from './connection.js';
-import { sourceSnapshot, runtimeSourceDigest } from './source-snapshot.js';
+import { sourceFingerprint, sourceSnapshot, runtimeSourceDigest } from './source-snapshot.js';
 import { syncSource } from './sync.js';
 import { readExecutionSelection, selectExecution, validateExecutionSelection } from './apps.js';
 import { startNativePreview } from './native-preview.js';
@@ -161,15 +161,15 @@ export async function nativeDev(directory, { signal, verbose = false, log = cons
           localTunnel.closed.then(() => { localTunnelClosed = true; });
           task('running', `Local PostgreSQL tunnel connected for ${localDatabase.binding.database_name}`);
         }
+        const edited = await sourceFingerprint(directory);
         // Keep local edit detection responsive while reducing unchanged remote status reads.
         if (browserRuntime && quietDigest && Date.now() - platformCheckedAt < Math.min(15000, interval * 3)
             && (!initialConnection.capabilities?.runtime_writers || Date.now() - writerCheckedAt < 30000)
-            && (await sourceSnapshot(directory)).digest === quietDigest) {
+            && edited.digest === quietDigest) {
           await sourceChanges.wait(interval, signal);
           continue;
         }
         platformCheckedAt = Date.now();
-        const edited = await sourceSnapshot(directory);
         if (uploadedSource?.revision.digest !== edited.digest) {
           uploadedSource = await syncSource(directory, { log: () => {}, config, scope });
         }
@@ -349,7 +349,7 @@ export async function nativeDev(directory, { signal, verbose = false, log = cons
               notice('The previous execution has stopped. Preparing the pending source again; data is retained.');
               continue;
             }
-            if (runtimeSourceDigest(await sourceSnapshot(directory)) === pending.runtime_digest) {
+            if (runtimeSourceDigest(await sourceFingerprint(directory)) === pending.runtime_digest) {
               await delay(interval, undefined, { signal }).catch(error => { if (error.name !== 'AbortError') throw error; });
               continue;
             }
@@ -441,7 +441,7 @@ export async function nativeDev(directory, { signal, verbose = false, log = cons
           if (['failed', 'needs_review'].includes(operation.status) && operation.retry_allowed === true && !waitingForMigration && !cancelled && !renewWriter) {
             // A repaired source is a NEW request, never a replay of the failed
             // operation. Core must confirm that execution has stopped first.
-            const repaired = await sourceSnapshot(directory);
+            const repaired = await sourceFingerprint(directory);
             if (state.runtime_digest ? runtimeSourceDigest(repaired) !== state.runtime_digest : repaired.digest !== state.digest) cancelled = true;
             else {
               await delay(interval, undefined, { signal }).catch(error => { if (error.name !== 'AbortError') throw error; });

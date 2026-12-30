@@ -54,10 +54,12 @@ async function requireStableGit(directory) {
 }
 
 /** Explicit development snapshot; no scripts, credentials, dependencies or symlinks. */
-export async function sourceSnapshot(directory, { transfer = false, report } = {}) {
+async function scanSource(directory, includeContent) {
   const root = path.resolve(directory);
   await requireStableGit(root);
-  if (!(await lstat(root)).isDirectory() || (await lstat(root)).isSymbolicLink()) throw new Error('App source must be a real directory.');
+  const directoryStat = await lstat(root);
+  if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink()) throw new Error('App source must be a real directory.');
+  const rootPath = await realpath(root);
   const result = [];
   let total = 0;
   async function visit(relative) {
@@ -91,19 +93,35 @@ export async function sourceSnapshot(directory, { transfer = false, report } = {
         offset += bytesRead;
       }
       bytes = buffer.subarray(0, offset);
-      if (bytes.length !== stat.size || !(await realpath(file)).startsWith(`${await realpath(root)}${path.sep}`)) throw new Error('Source changed while reading. Save and retry.');
+      if (bytes.length !== stat.size || !(await realpath(file)).startsWith(`${rootPath}${path.sep}`)) throw new Error('Source changed while reading. Save and retry.');
     } finally { await handle.close(); }
     if (['composer.json', 'nexia.json', 'package.json', 'package-lock.json', 'composer.lock'].includes(relative)) {
       try { JSON.parse(bytes.toString('utf8')); }
       catch { throw new Error(`Invalid JSON in ${relative}. Fix the JSON syntax and save the file; development source watching continues.`); }
     }
     total += bytes.length;
-    result.push({ path: relative, sha256: sha256(bytes), content: bytes.toString('base64') });
+    const fileInfo = { path: relative, sha256: sha256(bytes) };
+    if (includeContent) fileInfo.content = bytes.toString('base64');
+    result.push(fileInfo);
   }
   for (const name of (await readdir(root)).sort()) if (roots.has(name) || files.has(name)) await visit(name);
   if (!result.some(file => file.path === 'composer.json')) throw new Error('Native source requires composer.json.');
   await requireStableGit(root);
   result.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  const finalRoot = await lstat(root);
+  if (finalRoot.ino !== directoryStat.ino || finalRoot.dev !== directoryStat.dev || await realpath(root) !== rootPath) {
+    throw new Error('Source changed while reading. Save and retry.');
+  }
+  return { total, files: result, digest: sha256(result.map(file => `${file.path}\0${file.sha256}\n`).join('')) };
+}
+
+export async function sourceFingerprint(directory) {
+  const { files, digest } = await scanSource(directory, false);
+  return { files, digest };
+}
+
+export async function sourceSnapshot(directory, { transfer = false, report } = {}) {
+  const { total, files: result, digest } = await scanSource(directory, true);
   const compact = transfer && total > maxTransfer;
   // Estimate the compact budget before the format switch so healthy text-heavy Apps do not get a false warning.
   const measurePacked = compact || (report && total >= 0.8 * maxTransfer);
@@ -130,7 +148,7 @@ export async function sourceSnapshot(directory, { transfer = false, report } = {
     const excess = transferred - maxTransfer;
     throw new Error(`Packed source exceeds 16 MiB by ${excess} byte${excess === 1 ? '' : 's'}. Check large assets and generated files.`);
   }
-  return { schema_version: compact ? 2 : 1, digest: sha256(result.map(file => `${file.path}\0${file.sha256}\n`).join('')), files: result };
+  return { schema_version: compact ? 2 : 1, digest, files: result };
 }
 
 function sourceBudget(files, total, transferred) {
