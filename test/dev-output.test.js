@@ -19,8 +19,14 @@ test('development output remains explicit without color', () => {
 
 test('server versions use only the authenticated bounded platform contract', () => {
   assert.deepEqual(serverVersionRows({ core: '0.8.42', php_sdk: '0.9.3', react_sdk: '0.9.1' }), [
-    ['Server Core', '0.8.42'], ['Core PHP SDK', '0.9.3'], ['Core React SDK', '0.9.1'],
+    ['Server Core', '0.8.42'], ['Core PHP SDK', '0.9.3'], ['Core React SDK (base)', '0.9.1'],
   ]);
+  const platform = { core: '1.0.0', php_sdk: '2.3.0', react_sdk: '2.3.0' };
+  assert.deepEqual(serverVersionRows({ ...platform, react_host: { sdk_version: '2.2.0' } }).at(-1), ['Browser React SDK', '2.2.0']);
+  assert.equal(serverVersionRows({ ...platform, react_host: null }).at(-1)[1], 'unavailable');
+  const dual = { sdk_version: '3.1.0', sdk_ranges: [['2.0.0', '2.3.0'], ['3.0.0', '3.1.0']] };
+  assert.deepEqual(serverVersionRows({ ...platform, react_host: dual }).at(-1), ['Supported React SDK', '2.0.0-2.3.0, 3.0.0-3.1.0']);
+  assert.equal(serverVersionRows({ ...platform, react_host: { ...dual, sdk_ranges: [['2.0.0', '3.1.0']] } }).at(-1)[1], 'unavailable');
   assert.deepEqual(serverVersionRows(undefined), []);
   assert.deepEqual(serverVersionRows({ core: '\u001b[31msecret', php_sdk: '0.9.3', react_sdk: '0.9.1' }), []);
 });
@@ -66,7 +72,7 @@ test('server versions are inserted immediately after the CLI version', () => {
   reporter.summary([['Apps', 'payroll']]);
   const panel = plain(writes.at(-1));
   assert.ok(panel.indexOf('CLI version') < panel.indexOf('Server Core'));
-  assert.ok(panel.indexOf('Core React SDK') < panel.indexOf('Project folder'));
+  assert.ok(panel.indexOf('Core React SDK (base)') < panel.indexOf('Project folder'));
   reporter.close();
 });
 
