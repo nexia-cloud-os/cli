@@ -12,6 +12,16 @@ import { createDevReporter } from '../src/dev-output.js';
 import { plain } from '../src/terminal.js';
 import { startDevSession, listDevSessions } from '../src/dev-sessions.js';
 
+async function prepareFrontend(directory, name) {
+  const sdk = { package: '@nexia/sdk', required: '^2', built_with: '2.1.0' };
+  await mkdir(path.join(directory, 'dist/frontend'), { recursive: true });
+  await writeFile(path.join(directory, 'package.json'), JSON.stringify({ peerDependencies: { [sdk.package]: sdk.required } }));
+  await writeFile(path.join(directory, 'package-lock.json'), JSON.stringify({ packages: { 'node_modules/@nexia/sdk': { version: sdk.built_with } } }));
+  await writeFile(path.join(directory, 'dist/frontend/nexia-host.json'), JSON.stringify({
+    version: 1, app_key: name, styles: [], compatibility: { schema_version: 1, host_contract: 1, sdk, imports: {} },
+  }));
+}
+
 for (const selected of [false, true]) test(`project dev ${selected ? 'only watches selected Apps' : 'registers hot-added Apps'} on the same port`, { timeout: 20000 }, async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'nexia-project-dev-'));
   const previous = process.env.NEXIA_CONFIG_HOME;
@@ -55,7 +65,7 @@ for (const selected of [false, true]) test(`project dev ${selected ? 'only watch
   const workspace = await bindWorkspace(root, { endpoint, project });
   const addApp = async name => {
     const directory = path.join(root, name);
-    await mkdir(path.join(directory, 'dist/frontend'), { recursive: true });
+    await prepareFrontend(directory, name);
     await writeFile(path.join(directory, 'composer.json'), JSON.stringify({ name: `example/${name}` }));
     await writeFile(path.join(directory, 'dist/frontend/index.js'), `export const name = '${name}';`);
     await writeFile(path.join(directory, 'nexia.json'), JSON.stringify({ schema_version: '2', runtime: 'laravel', app: { app_key: name, app_table_prefix: name } }));
@@ -164,7 +174,7 @@ test('registration conflicts stay failed without retrying while transient failur
   const workspace = await bindWorkspace(root, { endpoint, project });
   for (const name of ['a-conflict', 'b-retry']) {
     const directory = path.join(root, name);
-    await mkdir(path.join(directory, 'dist/frontend'), { recursive: true });
+    await prepareFrontend(directory, name);
     await writeFile(path.join(directory, 'dist/frontend/index.js'), 'export const ready = true;');
     await writeFile(path.join(directory, 'composer.json'), JSON.stringify({ name: `example/${name}` }));
     await writeFile(path.join(directory, 'nexia.json'), JSON.stringify({ schema_version: '2', runtime: 'laravel', app: { app_key: name, app_table_prefix: name.replace('-', '_') } }));
