@@ -61,7 +61,7 @@ test('runtime logs advance a cursor, never write, and stop polling on cancellati
 test('idle log checks cap at thirty seconds and new output resumes the fast interval', () => {
   let delay = 2000;
   const delays = Array.from({ length: 6 }, () => delay = nextRuntimeLogDelay(delay, false, 2000));
-  assert.deepEqual(delays, [4000, 8000, 16000, 30000, 30000, 30000]);
+  assert.deepEqual(delays, [6000, 18000, 30000, 30000, 30000, 30000]);
   assert.equal(nextRuntimeLogDelay(delay, true, 2000), 2000);
 });
 
