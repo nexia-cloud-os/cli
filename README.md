@@ -1,6 +1,8 @@
 # Nexia CLI
 
-Laravel and React SDKs must both satisfy `^2.0.0`. Migrate existing Apps
+Use published Laravel and React SDK releases within the deployed platform's
+supported ranges. The current transition starts at 2.0.0. Development output
+lists browser ranges when the host provides them. Migrate existing Apps
 and regenerate both locks before development or submission. SDK 2.0 directory
 reads use read-only Eloquent models. Replace direct Directory calls and
 validate the App before changing its lock. Check both
@@ -255,6 +257,18 @@ and unconfirmed Apps. Pending or unwatched Apps are reported
 as incomplete; check their state and start `nexia dev` for the desired Apps.
 A project App missing from this folder is reported if development is selected;
 connect its local source and watcher before retrying that App individually.
+
+Development ready confirms source and runtime preparation. Open the App to check
+browser loading. Core React SDK (base) identifies the installed package.
+When the server reports its built host, Browser React SDK shows that version.
+The CLI checks the locked SDK against all declared ranges and the host policy.
+If the host reports its exports, the CLI also checks the built manifest before
+submitting the source. For `SDK_BINDING_MISSING`, compare the named module or
+export with the deployed host, correct the import and rebuild. The watcher
+rechecks the next build. A previously opened tab may still use an older host. The browser's
+`[NEXIA_SDK]` log identifies the App build and loaded host after checking the
+frontend contract. A successful check does not establish that the screen rendered.
+If loading fails, share the DEV code and time, omitting URLs and credentials.
 
 To restart one App, run `nexia dev restart` in its App folder, or
 `nexia dev restart --app <folder-or-key>` in the project. Each restart requests
@@ -787,7 +801,9 @@ source Apps. Repeated requests resume or report the same preparation.
 With compatible Core and CLI versions, a new `nexia dev add <app-key>` can
 resume a stopped App after shutdown is confirmed. If preparation failed or you
 turned the App off during preparation, run `nexia dev add <app-key> --retry`
-after the server allows preparation again.
+after the server allows preparation again. If the CLI reports `stopping`,
+wait for shutdown confirmation. Check the operation with
+`nexia dev add --operation <operation-id>` before starting a new request.
 
 When a compatible server reports an ownership conflict for an App it can run
 from an approved version, `nexia dev` prints the matching `dev add` command.

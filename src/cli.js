@@ -308,8 +308,9 @@ try {
         const result = await request(config, `v2/sandbox/app-preparations/${id}`);
         const record = result?.operation;
         if (record?.id !== id || record.developer_sandbox_id !== sandbox.id || !isUuid(record.sandbox_release_id)
+          || (record.stop_pending !== undefined && typeof record.stop_pending !== 'boolean')
           || !['queued', 'running', 'completed', 'failed', 'stopped'].includes(record.status)) throw new Error('Invalid sandbox App preparation status.');
-        return record;
+        return record.stop_pending ? { ...record, status: 'stopping' } : record;
       };
       if (operation !== undefined) {
         const record = await inspect(operation);
@@ -344,7 +345,7 @@ try {
             await delay(5000);
             const record = await inspect(state.operation);
             if (record.status === 'completed') break;
-            if (record.status === 'failed' || record.status === 'stopped') {
+            if (['failed', 'stopped', 'stopping'].includes(record.status)) {
               throw new InputError(`Sandbox App preparation ${record.status} for ${state.app} (${state.operation}). ${plain(record.message || record.failure_code || '')}`.trim());
             }
           }

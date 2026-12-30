@@ -29,7 +29,8 @@
   "dependencies": {
     "@nexia/dev-client": "0.1.0-alpha.3",
     "@nexia/dev-protocol": "0.1.0-alpha.3",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "semver": "7.7.3"
   },
   "homepage": "https://github.com/nexia-cloud-os/cli#readme",
   "bugs": {
