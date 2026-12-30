@@ -157,13 +157,13 @@ try {
     } else if (name === 'setup') {
       const generatorsOnly = await input.boolean('devtools', message('Install App generators only? Choose No to also install/upgrade PHP and Composer (macOS).', '앱 생성 도구만 설치할까요? 아니요를 선택하면 PHP·Composer도 설치/업그레이드합니다 (macOS).'), false);
       if (!generatorsOnly && process.platform !== 'darwin') throw new InputError('Automatic system installation supports macOS only. Install PHP 8.5.12+ and Composer, then run nexia setup --devtools.');
-      const version = '^' + (options.sdk ?? '2') + '.0';
+      const version = '^2.0';
       await input.confirm(options['upgrade-devtools'] || options.sdk
         ? message(`Select generators ${version}. Existing App files stay unchanged.`, `생성기 ${version}을 선택합니다. 기존 앱 파일은 유지됩니다.`)
         : generatorsOnly ? 'Install/update managed PHP App generators.' : 'Install/upgrade Homebrew PHP and Composer, then install/update managed App generators. Existing runtime versions may change.');
       input.close();
       if (!generatorsOnly) await setup({ dryRun: options['dry-run'] });
-      await installDevtools({ sdk: options.sdk, dryRun: options['dry-run'], upgrade: options['upgrade-devtools'] });
+      await installDevtools({ dryRun: options['dry-run'], upgrade: options['upgrade-devtools'] });
     } else if (name === 'create app') {
       let originalArgument = argument;
       const plan = await review(input, options, message('Create App', '앱 생성'), async (editor = input, edited = options) => {
@@ -308,8 +308,9 @@ try {
         const result = await request(config, `v2/sandbox/app-preparations/${id}`);
         const record = result?.operation;
         if (record?.id !== id || record.developer_sandbox_id !== sandbox.id || !isUuid(record.sandbox_release_id)
+          || (record.stop_pending !== undefined && typeof record.stop_pending !== 'boolean')
           || !['queued', 'running', 'completed', 'failed', 'stopped'].includes(record.status)) throw new Error('Invalid sandbox App preparation status.');
-        return record;
+        return record.stop_pending ? { ...record, status: 'stopping' } : record;
       };
       if (operation !== undefined) {
         const record = await inspect(operation);
@@ -344,7 +345,7 @@ try {
             await delay(5000);
             const record = await inspect(state.operation);
             if (record.status === 'completed') break;
-            if (record.status === 'failed' || record.status === 'stopped') {
+            if (['failed', 'stopped', 'stopping'].includes(record.status)) {
               throw new InputError(`Sandbox App preparation ${record.status} for ${state.app} (${state.operation}). ${plain(record.message || record.failure_code || '')}`.trim());
             }
           }

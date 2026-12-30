@@ -118,7 +118,8 @@ test('preparation keeps the App discoverable without exposing stale execution au
   t.after(() => server.close());
   let mode = 'preparing';
   const app_id = '11111111-1111-4111-8111-111111111111';
-  const handle = server.attach('/unused', () => ({ mode, app_id, app_key: 'trial' }));
+  let failure_code;
+  const handle = server.attach('/unused', () => ({ mode, app_id, app_key: 'trial', failure_code }));
   t.after(() => handle.close());
   const get = route => fetch(`${server.url}${route}`, { headers: { Origin: workspaceOrigin } });
   for (const status of ['preparing', 'build_failed']) {
@@ -127,6 +128,10 @@ test('preparation keeps the App discoverable without exposing stale execution au
     const result = await get(`/__nexia_native?app_id=${app_id}`);
     assert.equal(result.status, 409);
     assert.deepEqual(await result.json(), { schema_version: 'native-status-1', status, app_id, app_key: 'trial' });
+  }
+  for (failure_code of ['SDK_VERSION_MISMATCH', 'SDK_HOST_UNAVAILABLE', 'SDK_BINDING_MISSING', 'FRONTEND_MANIFEST_INVALID', 'private text']) {
+    const body = await (await get(`/__nexia_native?app_id=${app_id}`)).json();
+    assert.equal(body.failure_code, failure_code === 'private text' ? undefined : failure_code);
   }
   mode = 'preparing';
   const pending = await fetch(`${server.url}/__nexia_native?app_id=${app_id}`, {
