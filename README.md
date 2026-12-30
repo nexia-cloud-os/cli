@@ -689,8 +689,10 @@ messages are not attributed to an App. Output is batched, with at most 20 queued
 events, 16 KiB per request and 120 events per App per minute. Object inspection is
 bounded and does not evaluate getters; the browser console remains the local source.
 
-With a supporting Core and runtime image, PHP diagnostics are read every two
-seconds. The runtime retains 100 messages of at most 2 KiB in a local temporary
+With a supporting Core and runtime image, the CLI polls PHP diagnostics every
+two seconds while the log cursor advances. When the cursor stays unchanged,
+the interval increases to 6, 18 and then 30 seconds. Saving source requests
+an earlier check. The runtime retains 100 messages of at most 2 KiB in a local temporary
 file bounded to 800 KiB + 256 bytes per App scope, reused across revisions. It
 writes one fixed slot per event, uses nonblocking locks and limits recording to
 120 events/minute plus an overflow notice. Polling reads only new slots. Verbose
