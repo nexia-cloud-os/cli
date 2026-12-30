@@ -1,8 +1,7 @@
 # Nexia Project
 
-Keep the SDK versions pinned by existing Apps, including 0.x, until their
-target hosts support the replacement. Check both
-Laravel and React requirements before switching. See the
+Laravel and React SDKs must both satisfy `^2.0.0`. Migrate existing Apps
+and regenerate both locks before development or submission. See the
 [SDK migration guide](https://developers.nexia.to/docs/app-sdk-overview).
 
 ## Connected project
@@ -14,10 +13,9 @@ Laravel and React requirements before switching. See the
 ## Workspace
 
 - Review each App's PHP and React requirements and locks separately.
-  A shared project can include different SDK generations. Updating the CLI
-  or generators does not migrate App code. CLI 2 and Devtools 2 default to SDK 2 for
-  new Apps. Check host support and run `nexia setup --devtools` before
-  `nexia create app`. Use `--sdk 1` for an explicit 1.x scaffold.
+  Use Laravel and React SDK ^2.0.0. Updating the CLI or generators does
+  not migrate existing App code or lock files. Run `nexia setup --devtools`
+  before `nexia create app`.
   For SDK 2, use the read-only Eloquent models for directory reads and
   `ResourceReferenceQueries` for cross-App reads. Reject direct use of
   retired Directory contracts and internal adapters.

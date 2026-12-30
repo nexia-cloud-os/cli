@@ -9,7 +9,22 @@ const devtoolsPackage = 'nexia-cloud-os/devtools';
 const laravelPackage = 'nexia-cloud-os/sdk-laravel';
 const previousPackages = ['nexia/devtools', 'nexia/app-devtools'];
 
-export async function installDevtools({ sdk, dryRun = false, upgrade = false, log = console.log } = {}) {
+async function checkToolVersions(file) {
+  let resolved;
+  try {
+    resolved = JSON.parse(await readFile(file, 'utf8'));
+  } catch (cause) {
+    throw new Error('Cannot verify PHP generator versions. Rerun nexia setup --devtools.', { cause });
+  }
+  for (const name of [devtoolsPackage, laravelPackage]) {
+    const version = Array.isArray(resolved?.packages) && resolved.packages.find(pkg => pkg?.name === name)?.version;
+    if (typeof version !== 'string' || !/^v?2\.\d+\.\d+$/.test(version)) {
+      throw new Error(`Expected ${name} 2.x. Check the pinned constraints and rerun nexia setup --devtools --upgrade-devtools.`);
+    }
+  }
+}
+
+export async function installDevtools({ dryRun = false, upgrade = false, log = console.log } = {}) {
   const directory = toolDirectory();
   log(`Install the PHP generators in ${directory}. Existing Apps and global Composer configuration are not changed.`);
   const manifestPath = path.join(directory, 'composer.json');
@@ -23,24 +38,21 @@ export async function installDevtools({ sdk, dryRun = false, upgrade = false, lo
   manifest.require ??= {};
   const previousVersion = previousPackages.map(name => manifest.require[name]).find(version => version !== undefined);
   const selectedVersion = manifest.require[devtoolsPackage] ?? previousVersion;
-  const devtoolsVersion = sdk === '1' ? '^1.0' : '^2.0';
+  const devtoolsVersion = '^2.0';
   const managed = !selectedVersion || upgrade || selectedVersion === manifest.extra?.['nexia-managed-devtools']
     || ['*', '^0.1', '^0.2'].includes(selectedVersion);
-  if (sdk && !managed && selectedVersion !== devtoolsVersion) {
-    throw new Error(`Preserving generator constraint ${selectedVersion}. To replace it, run nexia setup --devtools --upgrade-devtools --sdk ${sdk}.`);
+  // Composer resolves complex constraints. Reject obvious legacy pins before touching vendor.
+  const legacyPin = value => /^[~^=]?v?[01](?:\.\d+){0,2}$/.test(value);
+  if (!managed && legacyPin(selectedVersion)) {
+    throw new Error(`Preserving generator constraint ${selectedVersion}. To replace it, run nexia setup --devtools --upgrade-devtools --sdk 2.`);
   }
   // Only manage a Laravel constraint added by this CLI, never a user pin.
   const sdkPin = manifest.require[laravelPackage];
   const ownSdk = !sdkPin || manifest.extra?.['nexia-managed-sdk'] === sdkPin;
-  if ((managed || sdk) && ownSdk) {
-    if (devtoolsVersion === '^2.0') {
-      manifest.require[laravelPackage] = devtoolsVersion;
-      manifest.extra = { ...manifest.extra, 'nexia-managed-sdk': devtoolsVersion };
-    } else if (manifest.extra?.['nexia-managed-sdk']) {
-      delete manifest.require[laravelPackage];
-      delete manifest.extra['nexia-managed-sdk'];
-    }
-  } else if (managed && devtoolsVersion === '^2.0' && sdkPin !== '^2.0') {
+  if (ownSdk) {
+    manifest.require[laravelPackage] = devtoolsVersion;
+    manifest.extra = { ...manifest.extra, 'nexia-managed-sdk': devtoolsVersion };
+  } else if (legacyPin(sdkPin)) {
     throw new Error('Review the pinned Laravel SDK in the managed tools directory before selecting SDK 2.');
   }
   manifest.require[devtoolsPackage] = managed ? devtoolsVersion : selectedVersion;
@@ -57,8 +69,8 @@ export async function installDevtools({ sdk, dryRun = false, upgrade = false, lo
   if (!composer || !await onPath('php')) throw new Error('Install PHP 8.5.12+ and Composer first, then run nexia setup --devtools.');
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const operation = lock
-    ? ['update', devtoolsPackage, ...previousLocked, '--with-all-dependencies', '--minimal-changes']
-    : ['install'];
+    ? ['update', devtoolsPackage, laravelPackage, ...previousLocked, '--with-all-dependencies', '--minimal-changes']
+    : ['update'];
   // Composer can rewrite its lock before failing. Keep both original files until the binary is ready.
   const staging = await mkdtemp(path.join(directory, '.install-'));
   const stagedManifest = path.join(staging, 'composer.json');
@@ -69,15 +81,23 @@ export async function installDevtools({ sdk, dryRun = false, upgrade = false, lo
   try {
     await writeFile(stagedManifest, JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
     if (previousLock !== null) await writeFile(stagedLock, previousLock, { mode: 0o600 });
-    await new Promise((resolve, reject) => {
-      const child = spawn(composer, [...operation, '--no-interaction', '--no-scripts', '--no-plugins', '--prefer-dist'], { cwd: directory, env, shell: false, stdio: 'inherit' });
+    const runComposer = args => new Promise((resolve, reject) => {
+      const child = spawn(composer, [...args, '--no-interaction', '--no-scripts', '--no-plugins', '--prefer-dist'], { cwd: directory, env, shell: false, stdio: 'inherit' });
       child.once('error', reject);
       child.once('close', code => code === 0 ? resolve() : reject(new Error('PHP generator installation failed. Resolve the Composer error above and rerun nexia setup --devtools.')));
     });
+    await runComposer([...operation, '--no-install']);
+    await checkToolVersions(stagedLock);
+    const checkSettings = async () => {
+      if (await readOptional(manifestPath) !== previous || await readOptional(lockPath) !== previousLock) {
+        throw new Error('Generator settings changed during setup. Review them and rerun nexia setup --devtools.');
+      }
+    };
+    await checkSettings();
+    await runComposer(['install']);
     await realpath(path.join(directory, 'vendor/bin/nexia-app'));
-    if (await readOptional(manifestPath) !== previous || await readOptional(lockPath) !== previousLock) {
-      throw new Error('Generator settings changed during setup. Review them and rerun nexia setup --devtools.');
-    }
+    await checkToolVersions(path.join(directory, 'vendor/composer/installed.json'));
+    await checkSettings();
     await rename(stagedLock, lockPath);
     await rename(stagedManifest, manifestPath);
   } finally { await rm(staging, { recursive: true, force: true }); }
@@ -100,15 +120,7 @@ export async function runDevtools(args, directory) {
   if (relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))) {
     throw new Error('Use an independently installed nexia-app executable, not a script inside the App directory.');
   }
-  // The 1.x generator only creates 1.x Apps and predates --sdk.
-  // Verify the installed tool before omitting the flag. The staged App is checked below.
-  const sdkIndex = args.indexOf('--sdk');
-  if (args[0] === 'make:app' && sdkIndex > 0 && args[sdkIndex + 1] === '1' && executable === managed) {
-    const lock = JSON.parse(await readFile(path.join(toolDirectory(), 'composer.lock'), 'utf8'));
-    if (lock.packages?.some(pkg => pkg.name === devtoolsPackage && /^v?1\./.test(pkg.version))) {
-      args = [...args.slice(0, sdkIndex), ...args.slice(sdkIndex + 2)];
-    }
-  }
+  if (executable === managed) await checkToolVersions(path.join(toolDirectory(), 'vendor/composer/installed.json'));
   await new Promise((resolve, reject) => {
     const child = spawn('php', [executable, ...args, '--no-interaction'], { shell: false, stdio: 'inherit' });
     child.once('error', error => reject(new Error(`Cannot start PHP App generators: ${error.message}`)));

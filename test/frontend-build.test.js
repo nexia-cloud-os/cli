@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { startFrontendBuild } from '../src/frontend-build.js';
+import { checkFrontendBuild, startFrontendBuild } from '../src/frontend-build.js';
 
 test('generated App build starts, rebuilds and stops with one dev watcher', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'nexia-frontend-build-'));
@@ -90,4 +90,60 @@ test('generated App build starts, rebuilds and stops with one dev watcher', asyn
     await waitForMatches([]);
     build.check();
   } finally { await build.close(); }
+});
+
+test('only a matching SDK build and complete generation can become ready', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'nexia-frontend-contract-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const folder = path.join(root, 'dist/frontend-generations/current');
+  await mkdir(folder, { recursive: true });
+  const file = (path, data) => ({ path, content: Buffer.from(JSON.stringify(data)).toString('base64') });
+  const snapshot = { files: [file('package.json', { peerDependencies: { '@nexia/sdk': '^2' } }),
+    file('package-lock.json', { packages: { 'node_modules/@nexia/sdk': { version: '2.1.0' } } })] };
+  const check = () => checkFrontendBuild(root, 'current', snapshot, 'trial');
+  const save = (built_with, imports = {}) => writeFile(path.join(folder, 'nexia-host.json'), JSON.stringify({
+    version: 1, app_key: 'trial', styles: ['app.css'], compatibility: { schema_version: 1, host_contract: 1, imports,
+      sdk: { package: '@nexia/sdk', required: '^2', built_with } },
+  }));
+  await writeFile(path.join(folder, 'index.js'), 'export {}');
+  await save('2.0.0');
+  await assert.rejects(check, /FRONTEND_MANIFEST_INVALID/);
+  await writeFile(path.join(folder, 'app.css'), '');
+  await assert.rejects(check, /SDK_VERSION_MISMATCH/);
+  await save('2.1.0', { react: ['*'] });
+  await assert.rejects(check, /FRONTEND_MANIFEST_INVALID/);
+  await save('2.1.0');
+  await check();
+  const onHost = host => checkFrontendBuild(root, 'current', snapshot, 'trial', host);
+  await onHost({ sdk_version: '2.3.0', sdk_compatible_versions: ['2.1.0'] });
+  await assert.rejects(onHost({ sdk_version: '2.3.0', sdk_compatible_versions: [] }), /2.1.0.*2.3.0/);
+  await assert.rejects(onHost(null), /SDK_HOST_UNAVAILABLE/);
+  const next = { sdk_version: '3.1.0', sdk_ranges: [['3.0.0', '3.1.0']] };
+  await assert.rejects(onHost(next), /SDK_VERSION_MISMATCH/);
+  await onHost({ ...next, sdk_ranges: [['2.0.0', '2.3.0'], ...next.sdk_ranges] });
+  await assert.rejects(onHost({ ...next, sdk_ranges: [['2.0.0', '3.1.0']] }), /SDK_HOST_UNAVAILABLE/);
+  const current = { sdk_version: '2.3.0', sdk_ranges: [['2.0.0', '2.3.0']], exports: { '@nexia/sdk': ['NxTable'] } };
+  await save('2.1.0', { '@nexia/sdk': ['NxTable'] });
+  await onHost(current);
+  await save('2.1.0', { '@nexia/sdk': ['Missing'] });
+  await assert.rejects(onHost(current), /SDK_BINDING_MISSING.*2.3.0.*@nexia\/sdk.*Missing/);
+  await save('2.1.0', { 'react-dom': ['render'] });
+  await assert.rejects(onHost(current), /SDK_BINDING_MISSING.*module react-dom/);
+  await assert.rejects(onHost({ ...current, exports: {} }), /SDK_HOST_UNAVAILABLE/);
+  await save('2.1.0');
+  const original = snapshot.files[0];
+  snapshot.files[0] = file('package.json', { peerDependencies: { '@nexia/sdk': '^2' }, devDependencies: { '@nexia/sdk': '2.3.0' } });
+  await assert.rejects(check, /SDK_VERSION_MISMATCH/);
+  snapshot.files[0] = original;
+  for (const version of ['1.0.0', '2.1.0-beta.1', '2.1.0+local', '3.0.0']) {
+    snapshot.files[1] = file('package-lock.json', { packages: { 'node_modules/@nexia/sdk': { version } } });
+    await save(version);
+    await assert.rejects(check, /SDK_VERSION_MISMATCH/);
+  }
+});
+
+test('missing SDK metadata cannot skip the development build check', async () => {
+  for (const files of [[], [{ path: 'package.json', content: 'e30=' }]]) {
+    await assert.rejects(checkFrontendBuild('.', null, { files }, 'trial'), /SDK_VERSION_MISMATCH/);
+  }
 });

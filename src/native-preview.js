@@ -103,6 +103,8 @@ export async function startNativePreview(directory, { workspaceOrigin, state, hm
       res.writeHead(pending ? 202 : 409, { 'Content-Type': 'application/json', 'Retry-After': '2' });
       res.end(req.method === 'HEAD' ? undefined : JSON.stringify({
         schema_version: 'native-status-1', status: current.mode, app_id: current.app_id, app_key: current.app_key,
+        ...(current.mode === 'build_failed' && ['SDK_VERSION_MISMATCH', 'SDK_HOST_UNAVAILABLE', 'SDK_BINDING_MISSING', 'FRONTEND_MANIFEST_INVALID'].includes(current.failure_code)
+          ? { failure_code: current.failure_code } : {}),
       }));
       return;
     }

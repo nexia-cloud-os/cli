@@ -11,6 +11,19 @@ import { fileURLToPath } from 'node:url';
 import { nativeDev } from '../src/native-dev.js';
 import { runtimeSourceDigest } from '../src/source-snapshot.js';
 
+async function writeNativeFixture(root) {
+  const { key } = JSON.parse(await readFile(path.join(root, '.nexia/app.json'), 'utf8'));
+  const sdk = { package: '@nexia/sdk', required: '^2', built_with: '2.1.0' };
+  await writeFile(path.join(root, 'composer.json'), '{}');
+  await writeFile(path.join(root, 'package.json'), JSON.stringify({ peerDependencies: { [sdk.package]: sdk.required } }));
+  await writeFile(path.join(root, 'package-lock.json'), JSON.stringify({ packages: { 'node_modules/@nexia/sdk': { version: sdk.built_with } } }));
+  await mkdir(path.join(root, 'dist/frontend'), { recursive: true });
+  await writeFile(path.join(root, 'dist/frontend/index.js'), 'export default {}');
+  await writeFile(path.join(root, 'dist/frontend/nexia-host.json'), JSON.stringify({
+    version: 1, app_key: key, styles: [], compatibility: { schema_version: 1, host_contract: 1, sdk, imports: {} },
+  }));
+}
+
 const managedDatabase = handler => async (req, res) => {
   if (req.method === 'GET' && req.url.endsWith('/local-database')) {
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ binding: null, tunnel_url: null }));
@@ -62,7 +75,7 @@ for (const outcome of ['lost response', 'another writer']) test(`shutdown after 
   await writeFile(path.join(root, 'connection.json'), JSON.stringify({ endpoint, token: 'test-only' }));
   await writeFile(path.join(root, '.nexia/project.json'), JSON.stringify({ endpoint, project_id: project }));
   await writeFile(path.join(root, '.nexia/app.json'), JSON.stringify({ endpoint, id: app, key: 'trial' }));
-  await writeFile(path.join(root, 'composer.json'), '{}');
+  await writeNativeFixture(root);
   const timeout = setTimeout(() => shutdown.abort(), 5000);
   try { await nativeDev(root, { port: 0, interval: 1, signal: shutdown.signal, log: () => {} }); }
   finally { clearTimeout(timeout); }
@@ -172,7 +185,7 @@ for (const mode of ['legacy', 'batched', 'failed', 'persistent', 'stopped-update
     await writeFile(path.join(root, 'connection.json'), JSON.stringify({ endpoint, token: 'test-only' }));
     await writeFile(path.join(root, '.nexia/project.json'), JSON.stringify({ endpoint, project_id: project }));
     await writeFile(path.join(root, '.nexia/app.json'), JSON.stringify({ endpoint, id: app, key: 'trial' }));
-    await writeFile(path.join(root, 'composer.json'), '{}');
+    await writeNativeFixture(root);
     await writeFile(path.join(root, 'vite.config.mjs'), 'export default {}');
     await writeFile(path.join(root, 'src/Handler.php'), '<?php // initial');
     await writeFile(path.join(root, 'resources/js/Page.tsx'), 'initial');
@@ -216,7 +229,7 @@ for (const mode of ['legacy', 'batched', 'failed', 'persistent', 'stopped-update
     } }); }
     finally { clearTimeout(deadline); }
     assert.ok(readyStates.some(item => item.state === 'running' && item.detail.startsWith('Frontend build ready')));
-    assert.ok(readyStates.every(item => item.state !== 'success' || item.detail === 'Development ready'
+    assert.ok(readyStates.every(item => item.state !== 'success' || item.detail === 'Development ready; browser load not verified'
       || item.detail.endsWith(' · Last confirmed version')));
     if (!safeFailure) assert.ok(readyStates.some(item => item.state === 'success' && item.detail.startsWith('Uploading changed source… · Last confirmed version')));
     else assert.ok(readyStates.some(item => item.state === 'running' && item.detail === 'Uploading changed source…'));
@@ -298,7 +311,7 @@ for (const expired of [true, false]) {
     await writeFile(path.join(directory, 'connection.json'), JSON.stringify({ endpoint, token: 'test-only' }));
     await writeFile(path.join(directory, '.nexia/project.json'), JSON.stringify({ endpoint, project_id: project }));
     await writeFile(path.join(directory, '.nexia/app.json'), JSON.stringify({ endpoint, id: app, key: 'trial' }));
-    await writeFile(path.join(directory, 'composer.json'), '{}');
+    await writeNativeFixture(directory);
     await writeFile(path.join(directory, '.nexia/runtime.json'), JSON.stringify({
       endpoint, project_id: project, app_id: app, sandbox_id: sandbox,
       request_id: oldRequest, revision_id: oldRevision, digest: 'a'.repeat(64), selection_revision: 1,
@@ -352,7 +365,7 @@ test('native dev rejects an App rebind during a connection request before upload
   await writeFile(path.join(root, 'connection.json'), JSON.stringify({ endpoint, token: 'disposable-token' }));
   await writeFile(path.join(root, '.nexia/project.json'), JSON.stringify({ endpoint, project_id: project }));
   await writeFile(path.join(root, '.nexia/app.json'), JSON.stringify({ endpoint, id: app, key: 'trial' }));
-  await writeFile(path.join(root, 'composer.json'), '{}');
+  await writeNativeFixture(root);
   await writeFile(path.join(root, 'nexia.json'), JSON.stringify({ schema_version: '2', runtime: 'laravel' }));
   await assert.rejects(promisify(execFile)(process.execPath, [cli, 'dev'], {
     cwd: root, env: { ...process.env, NEXIA_CONFIG_HOME: root }, timeout: 5000,
@@ -428,7 +441,7 @@ test('native dev resumes an ambiguous request and serializes changed source afte
   await writeFile(path.join(root, 'connection.json'), JSON.stringify({ endpoint, token: 'disposable-token' }));
   await writeFile(path.join(root, '.nexia/project.json'), JSON.stringify({ endpoint, project_id: project }));
   await writeFile(path.join(root, '.nexia/app.json'), JSON.stringify({ endpoint, id: app, key: 'trial' }));
-  await writeFile(path.join(root, 'composer.json'), '{}');
+  await writeNativeFixture(root);
   await writeFile(path.join(root, '.env'), 'secret-must-not-leave');
   const interrupted = new AbortController();
   await nativeDev(root, { port: 0, interval: 1, signal: interrupted.signal, log: message => {
@@ -545,7 +558,7 @@ for (const oldState of ['completed', 'failed', 'reviewed', 'unreviewed']) test(`
   await writeFile(path.join(root, '.nexia/project.json'), JSON.stringify({ endpoint, project_id: project }));
   await writeFile(path.join(root, '.nexia/app.json'), JSON.stringify({ endpoint, id: app, key: 'trial' }));
   await writeFile(path.join(root, '.nexia/runtime.json'), JSON.stringify({ endpoint, project_id: project, app_id: app, sandbox_id: sandbox, request_id: requestId, revision_id: revision, digest: 'a'.repeat(64), writer_generation: 1, selection_revision: 1 }));
-  await writeFile(path.join(root, 'composer.json'), '{}');
+  await writeNativeFixture(root);
   if (oldState === 'unreviewed') {
     const deadline = setTimeout(() => abort.abort(), 5000);
     t.after(() => clearTimeout(deadline));
@@ -619,7 +632,7 @@ for (const [outcome, started] of [['completed', true], ['failed', true], ['faile
     await writeFile(path.join(root, 'connection.json'), JSON.stringify({ endpoint, token: 'disposable-token' }));
     await writeFile(path.join(root, '.nexia/project.json'), JSON.stringify({ endpoint, project_id: project }));
     await writeFile(path.join(root, '.nexia/app.json'), JSON.stringify({ endpoint, id: app, key: 'trial' }));
-    await writeFile(path.join(root, 'composer.json'), '{}');
+    await writeNativeFixture(root);
     const shutdown = new AbortController();
     const deadline = setTimeout(() => shutdown.abort(), 5000);
     try {
@@ -657,7 +670,7 @@ test('stopped execution recovers source and ambiguous preparation timeouts witho
   await writeFile(path.join(root, '.nexia/app.json'), JSON.stringify({ endpoint, id: app, key: 'trial' }));
   await writeFile(path.join(root, '.nexia/runtime.json'), JSON.stringify({ endpoint, project_id: project, app_id: app, sandbox_id: sandbox,
     request_id: requestId, revision_id: oldRevision, operation_id: oldOperation, digest: 'a'.repeat(64), writer_generation: 1 }));
-  await writeFile(path.join(root, 'composer.json'), '{}');
+  await writeNativeFixture(root);
   let sourceCalls = 0, operation, writerSession;
   const submissions = [], messages = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
@@ -758,7 +771,7 @@ for (const outcome of ['pending', 'denied', 'unavailable']) {
     await writeFile(path.join(root, 'connection.json'), JSON.stringify({ endpoint, token: 'fixture-only' }));
     await writeFile(path.join(root, '.nexia/project.json'), JSON.stringify({ endpoint, project_id: project }));
     await writeFile(path.join(root, '.nexia/app.json'), JSON.stringify({ endpoint, id: app, key: 'fixture' }));
-    await writeFile(path.join(root, 'composer.json'), '{}');
+    await writeNativeFixture(root);
     const timeout = setTimeout(() => shutdown.abort(), 3000);
     try {
       const run = nativeDev(root, { port: 0, interval: 1, signal: shutdown.signal, log: value => messages.push(value) });
@@ -839,7 +852,7 @@ test('first dev waits for explicit migration and file saves never submit databas
   await writeFile(path.join(root, 'connection.json'), JSON.stringify({ endpoint, token: 'test-only' }));
   await writeFile(path.join(root, '.nexia/project.json'), JSON.stringify({ endpoint, project_id: project }));
   await writeFile(path.join(root, '.nexia/app.json'), JSON.stringify({ endpoint, id: app, key: 'trial' }));
-  await writeFile(path.join(root, 'composer.json'), '{}');
+  await writeNativeFixture(root);
   const messages = [];
   const deadline = setTimeout(() => shutdown.abort(), 5000);
   try {
@@ -853,7 +866,8 @@ test('first dev waits for explicit migration and file saves never submit databas
   assert.ok(messages.some(message => message.includes('nexia db migrate')));
 });
 
-for (const interruption of [503, 429, 409, 'source-busy', 'source-pending']) test(`completed preview survives ${interruption} without another runtime submission`, async t => {
+for (const interruption of [503, 429, 409, 'source-busy', 'source-pending', 'bad-build', 'missing-export']) test(`completed preview survives ${interruption} without another runtime submission`, async t => {
+  const badBuild = ['bad-build', 'missing-export'].includes(interruption);
   const root = await mkdtemp(path.join(tmpdir(), 'nexia-preview-continuity-'));
   const previousConfig = process.env.NEXIA_CONFIG_HOME;
   process.env.NEXIA_CONFIG_HOME = root;
@@ -865,13 +879,26 @@ for (const interruption of [503, 429, 409, 'source-busy', 'source-pending']) tes
     const input = raw ? JSON.parse(raw) : null;
     let result;
     if (req.url.endsWith('/connection')) result = { status: 'connected', project: { id: project },
+      platform_versions: { core: '1.0.0', php_sdk: '2.3.0', react_sdk: '2.3.0',
+        react_host: { sdk_version: '2.3.0', sdk_ranges: [['2.0.0', '2.3.0']], exports: { '@nexia/sdk': ['NxTable'] } } },
       capabilities: { explicit_development_migrations: true }, sandbox: { id: sandbox, status: 'active',
         workspace_url: 'http://workspace.localhost:8081', launch_url: `${endpoint}/launch` } };
     else if (req.url.endsWith('/database-operations')) {
-      if (operation && readPreview()?.operation_id === operation.id) {
+      if (badBuild && interrupted && !recovered) {
+        assert.equal(readPreview()?.mode, 'build_failed');
+        assert.equal(readPreview()?.failure_code, interruption === 'missing-export' ? 'SDK_BINDING_MISSING' : 'FRONTEND_MANIFEST_INVALID');
+        await writeNativeFixture(root);
+        recovered = true;
+      } else if (operation && readPreview()?.operation_id === operation.id) {
         if (!interrupted) {
           interrupted = true;
-          if (interruption === 'source-busy') await writeFile(path.join(root, '.git/index.lock'), '');
+          if (interruption === 'bad-build') await writeFile(path.join(root, 'dist/frontend/nexia-host.json'), '{}');
+          else if (interruption === 'missing-export') {
+            const file = path.join(root, 'dist/frontend/nexia-host.json');
+            const manifest = JSON.parse(await readFile(file, 'utf8'));
+            manifest.compatibility.imports = { '@nexia/sdk': ['MissingExport'] };
+            await writeFile(file, JSON.stringify(manifest));
+          } else if (interruption === 'source-busy') await writeFile(path.join(root, '.git/index.lock'), '');
           else { res.writeHead(interruption === 'source-pending' ? 409 : interruption, { 'Content-Type': 'application/json', 'Retry-After': '1' }).end(JSON.stringify(interruption === 409 ? { status: 'preparation_pending', blocking_operation: { id: operation.id, status: 'running', diagnostic_path: `/projects/${project}/development?operation=${operation.id}#operation-${operation.id}` } } : interruption === 'source-pending' ? { status: 'preparation_pending', blocking_source_update: { id: app, operation_id: operation.id, status: 'running', created_at: new Date(Date.now() - 121000).toISOString() } } : {})); return; }
         } else {
           assert.equal(readPreview().operation_id, operation.id);
@@ -907,12 +934,12 @@ for (const interruption of [503, 429, 409, 'source-busy', 'source-pending']) tes
   await writeFile(path.join(root, 'connection.json'), JSON.stringify({ endpoint, token: 'test-only' }));
   await writeFile(path.join(root, '.nexia/project.json'), JSON.stringify({ endpoint, project_id: project }));
   await writeFile(path.join(root, '.nexia/app.json'), JSON.stringify({ endpoint, id: app, key: 'trial' }));
-  await writeFile(path.join(root, 'composer.json'), '{}');
+  await writeNativeFixture(root);
   const statuses = [], notices = [];
   const deadline = setTimeout(() => shutdown.abort(), 10000);
   try {
     await nativeDev(root, { ...(interruption === 'source-busy' ? {} : { reporter: {
-      summary() {}, message(_name, value) { notices.push(value); }, resolve() { return false; },
+      summary() {}, failure(_name, error) { notices.push(error.message); }, message(_name, value) { notices.push(value); }, resolve() { return false; },
       task(_name, state, detail) {
         statuses.push({ state, detail });
         if (state === 'success' && recovered) shutdown.abort();
@@ -930,7 +957,11 @@ for (const interruption of [503, 429, 409, 'source-busy', 'source-pending']) tes
   assert.equal(interrupted, true);
   assert.equal(recovered, true);
   assert.equal(submissions, 1);
-  if (interruption !== 'source-busy') {
+  if (badBuild) {
+    if (interruption === 'missing-export') assert.ok(notices.some(text => text.includes('MissingExport')));
+    assert.equal(readPreview().operation_id, operation.id);
+    assert.equal(readPreview().update_status, 'ready');
+  } else if (interruption !== 'source-busy') {
     assert.equal(statuses.filter(item => item.state === 'success').length, 2);
     assert.ok(!statuses.some(item => item.state === 'pending'), 'runtime queueing must not return an active preparation to WAITING');
     const ready = statuses.findIndex(item => item.state === 'success');

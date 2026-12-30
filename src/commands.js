@@ -57,7 +57,7 @@ export const optionDescriptions = {
   app: 'App folder name or key', name: 'Project display name or App code name',
   vendor: 'Composer/npm package owner', family: 'App navigation family', key: 'Stable App key',
   'display-name': 'App display name', 'table-prefix': 'Database table prefix', prerequisite: 'Required App key (repeatable)',
-  sdk: 'SDK generation (1 or 2, default 2) for new Apps or setup --devtools. SDK 2 requires host support',
+  sdk: 'SDK generation for new Apps or setup --devtools (only 2 is supported)',
   'label-ko': 'Authored Korean label (required)', 'label-ko-plural': 'Korean list label',
   'label-zh': 'Chinese label; omitted uses English fallback', 'label-zh-plural': 'Chinese list label',
   'record-owner': 'legal_entity or tenant', navigation: 'Publish a menu entry', record: 'Include record read/edit screens',
@@ -66,7 +66,7 @@ export const optionDescriptions = {
   container: 'Listen for container development', tag: 'Existing version tag, e.g. v1.0.0', 'request-id': 'UUID for resuming the same request',
   operation: 'Inspect an existing sandbox App preparation by UUID',
   retry: 'Explicitly retry a failed sandbox App preparation',
-  'no-browser': 'Print the approval URL without opening a browser', devtools: 'Install generators only', 'upgrade-devtools': 'Use with --devtools to replace a pinned generator constraint (default ^2.0, --sdk 1 for ^1.0)',
+  'no-browser': 'Print the approval URL without opening a browser', devtools: 'Install generators only', 'upgrade-devtools': 'Use with --devtools to replace a pinned generator constraint (^2.0)',
   'dry-run': 'Show the plan without writing', yes: 'Accept final confirmation, not missing input',
   json: 'JSON result on stdout; no prompts', 'no-interactive': 'Never prompt; missing required values fail',
   verbose: 'Include general development logs',
@@ -110,7 +110,7 @@ export function parseCommand(argv) {
 }
 export function validateOptions(name, options) {
   if (name === 'setup' && options.sdk !== undefined && !options.devtools) throw new InputError('Use --sdk with setup --devtools.');
-  if (['setup', 'create app'].includes(name) && options.sdk !== undefined && !['1', '2'].includes(options.sdk)) throw new InputError('Choose a single SDK generation with --sdk 1 or --sdk 2.');
+  if (['setup', 'create app'].includes(name) && options.sdk !== undefined && options.sdk !== '2') throw new InputError('Only SDK 2 is supported. Use --sdk 2 or omit the option.');
   if (name === 'setup' && options['upgrade-devtools'] && !options.devtools) throw new InputError('Use nexia setup --devtools --upgrade-devtools to replace the generator constraint.');
   if (name === 'db access' && options.revoke && options.ip) throw new InputError('--revoke cannot be combined with --ip.');
   if (!['dev', 'dev config'].includes(name) && Array.isArray(options.app)) throw new InputError('Only nexia dev and nexia dev config support repeated --app.');

@@ -14,7 +14,7 @@ import { syncSource } from './sync.js';
 import { readExecutionSelection, selectExecution, validateExecutionSelection } from './apps.js';
 import { startNativePreview } from './native-preview.js';
 import { createFrontendHmr } from './frontend-hmr.js';
-import { startFrontendBuild } from './frontend-build.js';
+import { checkFrontendBuild, startFrontendBuild } from './frontend-build.js';
 import { devPanel, devTask, serverVersionRows } from './dev-output.js';
 import { connectDatabaseTunnel } from './local-database-tunnel.js';
 import { sourceWakeup } from './source-wakeup.js';
@@ -60,7 +60,7 @@ export async function nativeDev(directory, { signal, verbose = false, log = cons
   }, { signal, log: detailLog, interval });
   if (!initialConnection) return;
   if (initialConnection.status !== 'connected' || initialConnection.project?.id !== scope.project_id) throw new Error('The linked project needs an approved connection.');
-  const versionRows = serverVersionRows(initialConnection.platform_versions);
+  let versionRows = serverVersionRows(initialConnection.platform_versions);
   if (reporter && !taskName) reporter.summary(versionRows, { after: 'CLI version' });
   if (initialConnection.capabilities?.explicit_development_migrations !== true) {
     throw new Error('The platform needs an update for explicit development migrations. nexia dev was not started because this platform may automatically migrate on source changes.');
@@ -95,7 +95,20 @@ export async function nativeDev(directory, { signal, verbose = false, log = cons
   let writer = null, writerCheckedAt = 0, writerClaimAttempted = false;
   let connectionChecked = false, startupSelectionChecked = false;
   let preview, build, hmr, runtimeLogs, browserRuntime = null, preparationFailed = false;
-  let archive;
+  let archive, frontendHost = initialConnection.platform_versions?.react_host, hostCheckedAt;
+  function updateHost(versions) {
+    frontendHost = versions?.react_host === undefined && frontendHost !== undefined ? null : versions?.react_host;
+    hostCheckedAt = Date.now();
+    const rows = serverVersionRows(versions);
+    for (const [label] of versionRows) {
+      if (!rows.some(([key]) => key === label)) rows.push([label, 'unavailable']);
+    }
+    if (JSON.stringify(rows) === JSON.stringify(versionRows)) return;
+    if (reporter && !taskName) reporter.summary(rows, { after: 'CLI version' });
+    else if (versionRows.length) detailLog('Updated platform versions: ' + rows.map(row => row.join(' ')).join(', '));
+    versionRows = rows;
+  }
+  let buildFailure;
   let localDatabase, localTunnel, localTunnelClosed = false;
   const progress = detail => task(browserRuntime?.operation_id && !preparationFailed && !failedProgress ? 'success' : 'running',
     browserRuntime?.operation_id && !preparationFailed && !failedProgress ? `${detail} · Last confirmed version` : detail);
@@ -103,9 +116,10 @@ export async function nativeDev(directory, { signal, verbose = false, log = cons
   // Keep the App discoverable while its current execution is unavailable.
   // A preparing identity grants no operation or source authority.
   const previewState = () => browserRuntime ? { ...browserRuntime,
-    update_status: preparationFailed ? 'runtime_failed' : build?.failed() ? 'build_failed' : (build && !build.ready())
+    update_status: preparationFailed ? 'runtime_failed' : (buildFailure || build?.failed()) ? 'build_failed' : (build && !build.ready())
       || state?.source_update || (state && state.revision_id !== browserRuntime.source_revision_id) ? 'preparing' : 'ready',
-  } : { mode: preparationFailed ? 'runtime_failed' : build?.failed() ? 'build_failed' : 'preparing', app_id: scope.app_id, app_key: identity.key };
+  } : { mode: preparationFailed ? 'runtime_failed' : (buildFailure || build?.failed()) ? 'build_failed' : 'preparing', app_id: scope.app_id, app_key: identity.key,
+    ...(!preparationFailed && buildFailure ? { failure_code: buildFailure } : {}) };
   async function suspendRuntime() {
     if (!browserRuntime) return;
     browserRuntime = null;
@@ -165,6 +179,7 @@ export async function nativeDev(directory, { signal, verbose = false, log = cons
           const project = await readLocal('project.json'), app = await readLocal('app.json');
           if (project.project_id !== scope.project_id || app.id !== scope.app_id || project.endpoint !== scope.endpoint || app.endpoint !== scope.endpoint) throw new Error('App binding changed. Restore the original binding before restarting.');
           if (!connection.sandbox.workspace_url) throw new Error('The platform did not provide a sandbox workspace address.');
+          updateHost(connection.platform_versions);
           const workspaceOrigin = validateEndpoint(connection.sandbox.workspace_url);
           const launch = new URL(connection.sandbox.launch_url);
           if (launch.origin !== new URL(config.endpoint).origin || launch.username || launch.password) throw new Error('Invalid workspace launch address.');
@@ -444,8 +459,25 @@ export async function nativeDev(directory, { signal, verbose = false, log = cons
         }
         if (!operation || operation.status === 'completed' || cancelled || renewWriter) {
           // ponytail: hash the bounded source tree; add incremental hashing only if measured watch cost warrants it.
+          // A host rollout can change compatibility while the watcher remains open.
+          if (Date.now() - hostCheckedAt >= 30000) {
+            const current = await request(config, 'connection');
+            if (current.status !== 'connected' || current.project?.id !== scope.project_id || current.sandbox?.id !== scope.sandbox_id) {
+              throw Object.assign(new Error('Sandbox binding changed. Restart nexia dev.'), { code: 'APP_BINDING_CHANGED' });
+            }
+            updateHost(current.platform_versions);
+          }
           const snapshot = await sourceSnapshot(directory);
           if (build && (!build.ready() || build.generation() !== frontendGeneration)) { continue; }
+          try {
+            await checkFrontendBuild(directory, build?.snapshot(), snapshot, identity.key, frontendHost);
+            buildFailure = undefined;
+          } catch (error) {
+            if (build && (!build.ready() || build.generation() !== frontendGeneration)) continue;
+            buildFailure = error.code;
+            throw error;
+          }
+          if (build && (!build.ready() || build.generation() !== frontendGeneration)) continue;
           const runtimeDigest = runtimeSourceDigest(snapshot);
           // Old CLI state can be upgraded only when the complete source still
           // matches the previously uploaded revision. Otherwise prepare once.
@@ -486,7 +518,7 @@ export async function nativeDev(directory, { signal, verbose = false, log = cons
             failedProgress = false;
             if (reporter) {
               const resolved = reporter.resolve?.(name) === true;
-              task('success', resolved ? 'Development ready; previous failure resolved' : 'Development ready');
+              task('success', resolved ? 'Development ready; previous failure resolved. Check the App in the browser.' : 'Development ready; browser load not verified');
             }
           }
           if (initialConnection.capabilities?.development_logs && browserRuntime && runtimeLogs?.operation !== browserRuntime.operation_id) {

@@ -1,7 +1,9 @@
 # Nexia CLI
 
-Keep the SDK versions pinned by existing Apps, including 0.x, until their
-target hosts support the replacement. SDK 2.0 directory
+Use published Laravel and React SDK releases within the deployed platform's
+supported ranges. The current transition starts at 2.0.0. Development output
+lists browser ranges when the host provides them. Migrate existing Apps
+and regenerate both locks before development or submission. SDK 2.0 directory
 reads use read-only Eloquent models. Replace direct Directory calls and
 validate the App before changing its lock. Check both
 Laravel and React requirements before switching. For SDK 2, `nexia check`
@@ -55,20 +57,22 @@ file saves do not change the schema.
 `setup --devtools` installs/updates generators in the CLI-owned tools directory,
 leaving global Composer and existing App files unchanged. New installs use Devtools and Laravel SDK
 `^2.0`. Setup upgrades the old defaults `*`, `^0.1` and `^0.2`. Other unmarked
-constraints, including `^0.2.12` and exact pins, stay in place. After checking
+constraints stay in place. Setup stops on old 0.x and 1.x pins. After checking
 host support, use `nexia setup --devtools --upgrade-devtools` to replace the
 generator constraint explicitly. Use `--dry-run` to see the selected range.
+Setup checks the resolved versions before installing files. The CLI also checks
+both installed versions before running the managed generator.
 If Composer fails, the previous manifest and lock stay in place. Rerun setup
 to repair any partially installed vendor files before using the generators.
 
-**New Apps only.** CLI 2 and Devtools 2 default to SDK 2.
+**SDK 2 is required.** CLI 2 and Devtools 2 create SDK 2 Apps.
 Run `nexia setup --devtools`, then preview a new App with
 `nexia create app workshop --vendor acme --family other --dry-run`.
-Pass `--sdk 1` to the creation command for a 1.x App. Omit `--dry-run` to write
-the files. The CLI verifies the PHP requirement and both React SDK entries
-before exposing the directory. Check host support before installing.
-Use `nexia setup --devtools --sdk 1` only to select the older toolchain.
-A subsequent default setup upgrades CLI-managed tools to 2.x.
+Omit `--dry-run` to write the files. The CLI verifies the PHP requirement
+and both React SDK entries before exposing the directory. For existing Apps,
+migrate the code, set all three requirements to `^2.0.0`, regenerate the
+Composer and npm lock files, then run `nexia check` and `nexia dev`.
+
 
 Plain `setup` asks whether to also install/upgrade Homebrew
 PHP and Composer on macOS, shows the plan and requires confirmation. Existing
@@ -253,6 +257,18 @@ and unconfirmed Apps. Pending or unwatched Apps are reported
 as incomplete; check their state and start `nexia dev` for the desired Apps.
 A project App missing from this folder is reported if development is selected;
 connect its local source and watcher before retrying that App individually.
+
+Development ready confirms source and runtime preparation. Open the App to check
+browser loading. Core React SDK (base) identifies the installed package.
+When the server reports its built host, Browser React SDK shows that version.
+The CLI checks the locked SDK against all declared ranges and the host policy.
+If the host reports its exports, the CLI also checks the built manifest before
+submitting the source. For `SDK_BINDING_MISSING`, compare the named module or
+export with the deployed host, correct the import and rebuild. The watcher
+rechecks the next build. A previously opened tab may still use an older host. The browser's
+`[NEXIA_SDK]` log identifies the App build and loaded host after checking the
+frontend contract. A successful check does not establish that the screen rendered.
+If loading fails, share the DEV code and time, omitting URLs and credentials.
 
 To restart one App, run `nexia dev restart` in its App folder, or
 `nexia dev restart --app <folder-or-key>` in the project. Each restart requests
