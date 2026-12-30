@@ -1,7 +1,9 @@
 # Nexia CLI
 
 Use published Laravel and React SDK releases within the deployed platform's
-supported ranges. The current transition starts at 2.0.0. Development output
+supported ranges. Core 2.0.0 supports Laravel SDK 2.0.0 through 2.3.0
+and React SDK 2.0.0 through 2.4.0, inclusive. A `^2.0` constraint may
+resolve beyond the supported range. Verify both lockfiles. Development output
 lists browser ranges when the host provides them. Migrate existing Apps
 and regenerate both locks before development or submission. SDK 2.0 directory
 reads use read-only Eloquent models. Replace direct Directory calls and
@@ -65,7 +67,7 @@ both installed versions before running the managed generator.
 If Composer fails, the previous manifest and lock stay in place. Rerun setup
 to repair any partially installed vendor files before using the generators.
 
-**SDK 2 is required.** CLI 2 and Devtools 2 create SDK 2 Apps.
+**SDK 2 is required.** CLI 3 and Devtools 2 create SDK 2 Apps.
 Run `nexia setup --devtools`, then preview a new App with
 `nexia create app workshop --vendor acme --family other --dry-run`.
 Omit `--dry-run` to write the files. The CLI verifies the PHP requirement
@@ -687,8 +689,10 @@ messages are not attributed to an App. Output is batched, with at most 20 queued
 events, 16 KiB per request and 120 events per App per minute. Object inspection is
 bounded and does not evaluate getters; the browser console remains the local source.
 
-With a supporting Core and runtime image, PHP diagnostics are read every two
-seconds. The runtime retains 100 messages of at most 2 KiB in a local temporary
+With a supporting Core and runtime image, the CLI polls PHP diagnostics every
+two seconds while the log cursor advances. When the cursor stays unchanged,
+the interval increases to 6, 18 and then 30 seconds. Saving source requests
+an earlier check. The runtime retains 100 messages of at most 2 KiB in a local temporary
 file bounded to 800 KiB + 256 bytes per App scope, reused across revisions. It
 writes one fixed slot per event, uses nonblocking locks and limits recording to
 120 events/minute plus an overflow notice. Polling reads only new slots. Verbose
