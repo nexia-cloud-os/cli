@@ -24,6 +24,12 @@ test('server versions use only the authenticated bounded platform contract', () 
   const platform = { core: '1.0.0', php_sdk: '2.3.0', react_sdk: '2.3.0' };
   assert.deepEqual(serverVersionRows({ ...platform, react_host: { sdk_version: '2.2.0' } }).at(-1), ['Browser React SDK', '2.2.0']);
   assert.equal(serverVersionRows({ ...platform, react_host: null }).at(-1)[1], 'unavailable');
+  const php = [['2.0.0', '2.3.0'], ['3.0.0', '3.0.0']];
+  assert.deepEqual(serverVersionRows({ ...platform, php_sdk_ranges: php }).slice(1, 3),
+    [['Core PHP SDK', '2.3.0'], ['Supported PHP SDK', '2.0.0-2.3.0, 3.0.0']]);
+  for (const ranges of [null, [], [php[1]], [php[0], php[0]], [['2.0.0', '3.0.0']], [php[0], ['3.0.0', '3.0.0\nFAKE']]]) {
+    assert.deepEqual(serverVersionRows({ ...platform, php_sdk_ranges: ranges })[2], ['Supported PHP SDK', 'unavailable']);
+  }
   const dual = { sdk_version: '3.1.0', sdk_ranges: [['2.0.0', '2.3.0'], ['3.0.0', '3.1.0']] };
   assert.deepEqual(serverVersionRows({ ...platform, react_host: dual }).at(-1), ['Supported React SDK', '2.0.0-2.3.0, 3.0.0-3.1.0']);
   assert.equal(serverVersionRows({ ...platform, react_host: { ...dual, sdk_ranges: [['2.0.0', '3.1.0']] } }).at(-1)[1], 'unavailable');
