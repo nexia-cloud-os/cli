@@ -1,4 +1,4 @@
-import { validSdkRanges } from './sdk-ranges.js';
+import { validPhpSdkRanges, validSdkRanges } from './sdk-ranges.js';
 import { terminalLink } from './terminal-link.js';
 import { displayWidth, fit, paint, plain } from './terminal.js';
 
@@ -18,6 +18,10 @@ export function serverVersionRows(versions) {
   if (!versions || typeof versions !== 'object' || Array.isArray(versions)) return [];
   const rows = [['Server Core', versions.core], ['Core PHP SDK', versions.php_sdk], ['Core React SDK (base)', versions.react_sdk]];
   if (!rows.every(([, version]) => releaseVersion(version))) return [];
+  if (versions.php_sdk_ranges !== undefined) {
+    rows.splice(2, 0, ['Supported PHP SDK', validPhpSdkRanges(versions)
+      ? versions.php_sdk_ranges.map(([min, max]) => min === max ? min : `${min}-${max}`).join(', ') : 'unavailable']);
+  }
   if (versions.react_host !== undefined) {
     const host = versions.react_host;
     rows.push(['Browser React SDK', releaseVersion(host?.sdk_version) ? host.sdk_version : 'unavailable']);

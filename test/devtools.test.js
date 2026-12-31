@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { initLaravelApp } from '../src/devtools.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -43,12 +44,15 @@ test('CLI owns prompts and delegates existing generator flags without reading lo
   const appCall = JSON.parse((await readFile(log, 'utf8')).trim().split('\n').at(-1));
   assert.deepEqual(appCall.slice(1), ['make:app', 'Sample', '--directory', path.join(await realpath(root), 'sample'), '--vendor', 'example', '--family', 'work', '--key', 'sample', '--table-prefix', 'sample', '--display-name', 'Sample', '--sdk', '2', '--dry-run', '--no-interaction']);
   assert.doesNotMatch(result.output, /install App dependencies/);
+  result = await invoke(['create', 'app', 'candidate', '--vendor', 'example', '--family', 'work', '--sdk', '3', '--dry-run', '--yes'], bin, root);
+  assert.equal(result.code, 0, result.output);
+  assert.deepEqual(JSON.parse((await readFile(log, 'utf8')).trim().split('\n').at(-1)).slice(-4), ['--sdk', '3', '--dry-run', '--no-interaction']);
   result = await invoke(['create', 'app', 'candidate', '--vendor', 'example', '--family', 'work', '--sdk', '1', '--dry-run', '--yes'], bin, root);
   assert.equal(result.code, 2);
-  assert.match(result.output, /Only SDK 2/);
+  assert.match(result.output, /--sdk 2 .* or --sdk 3/);
   result = await invoke(['create', 'app', 'candidate', '--sdk', '1 || 2'], bin, root);
   assert.equal(result.code, 2);
-  assert.match(result.output, /Only SDK 2/);
+  assert.match(result.output, /--sdk 2 .* or --sdk 3/);
 
   await writeFile(path.join(app, 'nexia-app'), '<?php // must not run', { mode: 0o755 });
   result = await invoke(['make', 'resource', 'Request', '--label-ko', '신청', '--yes'], app);
@@ -81,9 +85,10 @@ if (process.argv[2] === 'install') {
   process.exit(0);
 }
 fs.writeFileSync(process.env.INSTALL_LOG, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), home: process.env.COMPOSER_HOME }));
+const constraints = JSON.parse(fs.readFileSync(process.env.COMPOSER)).require;
 fs.writeFileSync(lock, JSON.stringify({ packages: [
-  { name: 'nexia-cloud-os/devtools', version: 'v2.0.0' },
-  { name: 'nexia-cloud-os/sdk-laravel', version: fs.existsSync('wrong-sdk') ? 'v1.0.0' : 'v2.3.0' },
+  { name: 'nexia-cloud-os/devtools', version: constraints['nexia-cloud-os/devtools'] === '2.0.0' ? 'v2.0.0' : 'v2.1.0' },
+  { name: 'nexia-cloud-os/sdk-laravel', version: fs.existsSync('wrong-sdk') ? 'v1.0.0' : constraints['nexia-cloud-os/sdk-laravel'] === '^3.0' ? 'v3.0.0' : 'v2.3.0' },
 ] }));
 `, { mode: 0o755 });
   const invoke = (args, cwd = root) => new Promise((resolve, reject) => {
@@ -96,7 +101,7 @@ fs.writeFileSync(lock, JSON.stringify({ packages: [
   });
   let result = await invoke(['setup', '--devtools', '--dry-run']);
   assert.equal(result.code, 0, result.output);
-  assert.match(result.output, /Managed generators \^2\.0/);
+  assert.match(result.output, /Managed generators \^2\.1/);
   result = await invoke(['setup', '--upgrade-devtools', '--yes']);
   assert.notEqual(result.code, 0);
   assert.match(result.output, /--devtools --upgrade-devtools/);
@@ -109,25 +114,37 @@ fs.writeFileSync(lock, JSON.stringify({ packages: [
   assert.equal(installed.home, path.join(config, 'tools/devtools/composer-home'));
   assert.deepEqual(JSON.parse(await readFile(path.join(installed.cwd, 'composer.json'), 'utf8')).config, { 'allow-plugins': false });
   const manifestPath = path.join(installed.cwd, 'composer.json');
-  assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).require['nexia-cloud-os/devtools'], '^2.0');
+  assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).require['nexia-cloud-os/devtools'], '^2.1');
   await writeFile(manifestPath, JSON.stringify({ require: { 'nexia/app-devtools': '*', 'example/keep': '^1' }, config: { 'allow-plugins': false } }));
   result = await invoke(['setup', '--devtools', '--yes']);
   assert.equal(result.code, 0, result.output);
-  assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')).require, { 'nexia-cloud-os/devtools': '^2.0', 'nexia-cloud-os/sdk-laravel': '^2.0', 'example/keep': '^1' });
+  assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')).require, { 'nexia-cloud-os/devtools': '^2.1', 'nexia-cloud-os/sdk-laravel': '^2.0', 'example/keep': '^1' });
   assert.deepEqual(JSON.parse(await readFile(log, 'utf8')).args.slice(0, 5), ['update', 'nexia-cloud-os/devtools', 'nexia-cloud-os/sdk-laravel', '--with-all-dependencies', '--minimal-changes']);
   // Default and explicit SDK 2 also update the Laravel SDK behind the checker.
-  for (const args of [['--sdk', '2'], ['--devtools', '--sdk', '3']]) {
+  for (const args of [['--sdk', '2'], ['--devtools', '--sdk', '4']]) {
     result = await invoke(['setup', ...args, '--yes']);
     assert.notEqual(result.code, 0);
   }
-  for (const args of [['--sdk', '2'], []]) {
+  result = await invoke(['setup', '--devtools', '--sdk', '3', '--yes']);
+  assert.equal(result.code, 0, result.output);
+  assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')).require,
+    { 'nexia-cloud-os/devtools': '^2.1', 'nexia-cloud-os/sdk-laravel': '^3.0', 'example/keep': '^1' });
+  for (const args of [[], ['--sdk', '2']]) {
     result = await invoke(['setup', '--devtools', ...args, '--yes']);
     assert.equal(result.code, 0, result.output);
     assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')).require,
-      { 'nexia-cloud-os/devtools': '^2.0', 'nexia-cloud-os/sdk-laravel': '^2.0', 'example/keep': '^1' });
+      { 'nexia-cloud-os/devtools': '^2.1', 'nexia-cloud-os/sdk-laravel': '^2.0', 'example/keep': '^1' });
   }
   const managed = await readFile(manifestPath, 'utf8');
   const pinned = JSON.parse(managed);
+  pinned.require['nexia-cloud-os/sdk-laravel'] = '2.3.0';
+  await writeFile(manifestPath, JSON.stringify(pinned));
+  const previousLock = await readFile(path.join(installed.cwd, 'composer.lock'), 'utf8');
+  result = await invoke(['setup', '--devtools', '--upgrade-devtools', '--sdk', '3', '--yes']);
+  assert.equal(result.code, 1);
+  assert.match(result.output, /pinned Laravel SDK/);
+  assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')), pinned);
+  assert.equal(await readFile(path.join(installed.cwd, 'composer.lock'), 'utf8'), previousLock);
   pinned.require['nexia-cloud-os/sdk-laravel'] = '^1.0';
   await writeFile(manifestPath, JSON.stringify(pinned));
   result = await invoke(['setup', '--devtools', '--yes']);
@@ -137,17 +154,17 @@ fs.writeFileSync(lock, JSON.stringify({ packages: [
   await writeFile(manifestPath, managed);
   result = await invoke(['setup', '--devtools', '--sdk', '1', '--yes']);
   assert.equal(result.code, 2);
-  assert.match(result.output, /Only SDK 2/);
+  assert.match(result.output, /--sdk 2 .* or --sdk 3/);
   assert.equal(await readFile(manifestPath, 'utf8'), managed);
   // Upgrade the CLI-managed default from the previous generator line.
   await writeFile(manifestPath, JSON.stringify({ require: { 'nexia-cloud-os/devtools': '^0.1', 'example/keep': '^1' } }));
   result = await invoke(['setup', '--devtools', '--yes']);
   assert.equal(result.code, 0, result.output);
-  assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')).require, { 'nexia-cloud-os/devtools': '^2.0', 'nexia-cloud-os/sdk-laravel': '^2.0', 'example/keep': '^1' });
+  assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')).require, { 'nexia-cloud-os/devtools': '^2.1', 'nexia-cloud-os/sdk-laravel': '^2.0', 'example/keep': '^1' });
   await writeFile(manifestPath, JSON.stringify({ require: { 'nexia-cloud-os/devtools': '^0.2' } }));
   result = await invoke(['setup', '--devtools', '--yes']);
   assert.equal(result.code, 0, result.output);
-  assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).require['nexia-cloud-os/devtools'], '^2.0');
+  assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).require['nexia-cloud-os/devtools'], '^2.1');
   // A second setup updates the existing lock; it does not silently reinstall the old version.
   result = await invoke(['setup', '--devtools', '--yes']);
   assert.equal(result.code, 0, result.output);
@@ -157,7 +174,7 @@ fs.writeFileSync(lock, JSON.stringify({ packages: [
     await writeFile(path.join(installed.cwd, 'composer.lock'), JSON.stringify({ packages: [{ name: oldName, version: '0.1.0' }] }));
     result = await invoke(['setup', '--devtools', '--yes']);
     assert.equal(result.code, 0, result.output);
-    assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')).require, { 'nexia-cloud-os/devtools': '^2.0', 'nexia-cloud-os/sdk-laravel': '^2.0', 'example/keep': '^1' });
+    assert.deepEqual(JSON.parse(await readFile(manifestPath, 'utf8')).require, { 'nexia-cloud-os/devtools': '^2.1', 'nexia-cloud-os/sdk-laravel': '^2.0', 'example/keep': '^1' });
     assert.deepEqual(JSON.parse(await readFile(log, 'utf8')).args.slice(0, 6), ['update', 'nexia-cloud-os/devtools', 'nexia-cloud-os/sdk-laravel', oldName, '--with-all-dependencies', '--minimal-changes']);
   }
   // A previous default cannot be distinguished from an explicit constraint.
@@ -191,8 +208,8 @@ fs.writeFileSync(lock, JSON.stringify({ packages: [
   result = await invoke(['setup', '--devtools', '--upgrade-devtools', '--yes']);
   assert.equal(result.code, 0, result.output);
   const upgraded = JSON.parse(await readFile(manifestPath, 'utf8'));
-  assert.equal(upgraded.require['nexia-cloud-os/devtools'], '^2.0');
-  assert.equal(upgraded.extra['nexia-managed-devtools'], '^2.0');
+  assert.equal(upgraded.require['nexia-cloud-os/devtools'], '^2.1');
+  assert.equal(upgraded.extra['nexia-managed-devtools'], '^2.1');
   assert.match(result.output, /explicit upgrade/);
   const wrongSdk = path.join(installed.cwd, 'wrong-sdk');
   const before = await readFile(lockPath, 'utf8');
@@ -211,6 +228,10 @@ fs.writeFileSync(lock, JSON.stringify({ packages: [
   result = await invoke(['setup', '--devtools', '--yes']);
   assert.equal(result.code, 0, result.output);
   assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).require['nexia-cloud-os/devtools'], '2.0.0');
+  result = await invoke(['setup', '--devtools', '--sdk', '3', '--yes']);
+  assert.equal(result.code, 1);
+  assert.match(result.output, /requires Devtools \^2\.1/);
+  assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).require['nexia-cloud-os/devtools'], '2.0.0');
   await writeFile(path.join(installed.cwd, 'composer.lock'), '{broken');
   const lastInstall = await readFile(log, 'utf8');
   result = await invoke(['setup', '--devtools', '--yes']);
@@ -228,4 +249,26 @@ fs.writeFileSync(lock, JSON.stringify({ packages: [
   result = await invoke(['make', 'page', 'Summary', '--label-ko', '요약', '--yes'], app);
   assert.equal(result.code, 1);
   assert.match(result.output, /Expected nexia-cloud-os\/devtools 2.x/);
+});
+
+test('PHP SDK 3 scaffolds require React 2 for peer and development and preserve existing Apps', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'nexia-php3-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const app = path.join(root, 'sample');
+  const options = { vendor: 'example', family: 'work', sdk: '3' };
+  const scaffold = (php, peer, dev) => initLaravelApp(app, options, { generate: async args => {
+    const directory = args[3];
+    await mkdir(path.join(directory, 'resources/js'), { recursive: true });
+    await writeFile(path.join(directory, 'resources/js/index.ts'), '');
+    await writeFile(path.join(directory, 'nexia.json'), '{}');
+    await writeFile(path.join(directory, 'composer.json'), JSON.stringify({ require: { 'nexia-cloud-os/sdk-laravel': php } }));
+    await writeFile(path.join(directory, 'package.json'), JSON.stringify({ peerDependencies: { '@nexia/sdk': peer }, devDependencies: { '@nexia/sdk': dev } }));
+  } });
+  for (const ranges of [['^2.0', '^2.0', '^2.0'], ['^3.0', '^3.0', '^2.0'], ['^3.0', '^2.0', '^3.0']]) {
+    await assert.rejects(scaffold(...ranges), /Generated SDK requirements/);
+  }
+  await scaffold('^3.0', '^2.0', '^2.0');
+  await writeFile(path.join(app, 'composer.lock'), 'pinned');
+  await assert.rejects(scaffold('^2.0', '^2.0', '^2.0'), /Existing files/);
+  assert.equal(await readFile(path.join(app, 'composer.lock'), 'utf8'), 'pinned');
 });

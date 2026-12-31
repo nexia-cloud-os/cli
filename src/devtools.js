@@ -2,6 +2,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, realpath, writeFile, lstat, mkdtemp, rename, rm } from 'node:fs/promises';
+import semver from 'semver';
 import { onPath } from './setup.js';
 
 const toolDirectory = () => path.resolve(process.env.NEXIA_CONFIG_HOME || path.join(os.homedir(), '.config', 'nexia'), 'tools', 'devtools');
@@ -9,22 +10,25 @@ const devtoolsPackage = 'nexia-cloud-os/devtools';
 const laravelPackage = 'nexia-cloud-os/sdk-laravel';
 const previousPackages = ['nexia/devtools', 'nexia/app-devtools'];
 
-async function checkToolVersions(file) {
+async function checkToolVersions(file, { sdk, appSdk } = {}) {
   let resolved;
   try {
     resolved = JSON.parse(await readFile(file, 'utf8'));
   } catch (cause) {
     throw new Error('Cannot verify PHP generator versions. Rerun nexia setup --devtools.', { cause });
   }
-  for (const name of [devtoolsPackage, laravelPackage]) {
-    const version = Array.isArray(resolved?.packages) && resolved.packages.find(pkg => pkg?.name === name)?.version;
-    if (typeof version !== 'string' || !/^v?2\.\d+\.\d+$/.test(version)) {
-      throw new Error(`Expected ${name} 2.x. Check the pinned constraints and rerun nexia setup --devtools --upgrade-devtools.`);
-    }
+  const version = name => Array.isArray(resolved?.packages) && resolved.packages.find(pkg => pkg?.name === name)?.version;
+  const php = version(laravelPackage);
+  const generators = version(devtoolsPackage);
+  if (!semver.satisfies(generators, '2.x')) throw new Error(`Expected ${devtoolsPackage} 2.x. Check the pinned constraints and rerun nexia setup --devtools --upgrade-devtools.`);
+  const expected = sdk ? `${sdk}.x` : '2.x || 3.x';
+  if (!semver.satisfies(php, expected)) throw new Error(`Expected ${laravelPackage} ${expected}. Check the pinned Laravel SDK and rerun nexia setup --devtools.`);
+  if ((appSdk === '3' || semver.major(php) === 3) && !semver.satisfies(generators, '^2.1')) {
+    throw new Error('Laravel SDK 3 requires Devtools ^2.1. Run nexia setup --devtools --upgrade-devtools --sdk 3.');
   }
 }
 
-export async function installDevtools({ dryRun = false, upgrade = false, log = console.log } = {}) {
+export async function installDevtools({ dryRun = false, upgrade = false, sdk = '2', log = console.log } = {}) {
   const directory = toolDirectory();
   log(`Install the PHP generators in ${directory}. Existing Apps and global Composer configuration are not changed.`);
   const manifestPath = path.join(directory, 'composer.json');
@@ -38,23 +42,25 @@ export async function installDevtools({ dryRun = false, upgrade = false, log = c
   manifest.require ??= {};
   const previousVersion = previousPackages.map(name => manifest.require[name]).find(version => version !== undefined);
   const selectedVersion = manifest.require[devtoolsPackage] ?? previousVersion;
-  const devtoolsVersion = '^2.0';
+  const devtoolsVersion = '^2.1';
+  const sdkVersion = `^${sdk}.0`;
   const managed = !selectedVersion || upgrade || selectedVersion === manifest.extra?.['nexia-managed-devtools']
     || ['*', '^0.1', '^0.2'].includes(selectedVersion);
   // Composer resolves complex constraints. Reject obvious legacy pins before touching vendor.
   const legacyPin = value => /^[~^=]?v?[01](?:\.\d+){0,2}$/.test(value);
   if (!managed && legacyPin(selectedVersion)) {
-    throw new Error(`Preserving generator constraint ${selectedVersion}. To replace it, run nexia setup --devtools --upgrade-devtools --sdk 2.`);
+    throw new Error(`Preserving generator constraint ${selectedVersion}. To replace it, run nexia setup --devtools --upgrade-devtools --sdk ${sdk}.`);
   }
   // Only manage a Laravel constraint added by this CLI, never a user pin.
   const sdkPin = manifest.require[laravelPackage];
   const ownSdk = !sdkPin || manifest.extra?.['nexia-managed-sdk'] === sdkPin;
   if (ownSdk) {
-    manifest.require[laravelPackage] = devtoolsVersion;
-    manifest.extra = { ...manifest.extra, 'nexia-managed-sdk': devtoolsVersion };
+    manifest.require[laravelPackage] = sdkVersion;
+    manifest.extra = { ...manifest.extra, 'nexia-managed-sdk': sdkVersion };
   } else if (legacyPin(sdkPin)) {
-    throw new Error('Review the pinned Laravel SDK in the managed tools directory before selecting SDK 2.');
+    throw new Error(`Review the pinned Laravel SDK in the managed tools directory before selecting SDK ${sdk}.`);
   }
+  log(`Laravel SDK ${manifest.require[laravelPackage]} (${ownSdk ? 'managed' : 'pinned'}).`);
   manifest.require[devtoolsPackage] = managed ? devtoolsVersion : selectedVersion;
   if (managed) manifest.extra = { ...manifest.extra, 'nexia-managed-devtools': devtoolsVersion };
   else if (manifest.extra) delete manifest.extra['nexia-managed-devtools'];
@@ -87,7 +93,7 @@ export async function installDevtools({ dryRun = false, upgrade = false, log = c
       child.once('close', code => code === 0 ? resolve() : reject(new Error('PHP generator installation failed. Resolve the Composer error above and rerun nexia setup --devtools.')));
     });
     await runComposer([...operation, '--no-install']);
-    await checkToolVersions(stagedLock);
+    await checkToolVersions(stagedLock, { sdk });
     const checkSettings = async () => {
       if (await readOptional(manifestPath) !== previous || await readOptional(lockPath) !== previousLock) {
         throw new Error('Generator settings changed during setup. Review them and rerun nexia setup --devtools.');
@@ -96,7 +102,7 @@ export async function installDevtools({ dryRun = false, upgrade = false, log = c
     await checkSettings();
     await runComposer(['install']);
     await realpath(path.join(directory, 'vendor/bin/nexia-app'));
-    await checkToolVersions(path.join(directory, 'vendor/composer/installed.json'));
+    await checkToolVersions(path.join(directory, 'vendor/composer/installed.json'), { sdk });
     await checkSettings();
     await rename(stagedLock, lockPath);
     await rename(stagedManifest, manifestPath);
@@ -120,7 +126,10 @@ export async function runDevtools(args, directory) {
   if (relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))) {
     throw new Error('Use an independently installed nexia-app executable, not a script inside the App directory.');
   }
-  if (executable === managed) await checkToolVersions(path.join(toolDirectory(), 'vendor/composer/installed.json'));
+  if (executable === managed) {
+    const sdkIndex = args.indexOf('--sdk');
+    await checkToolVersions(path.join(toolDirectory(), 'vendor/composer/installed.json'), { appSdk: sdkIndex < 0 ? undefined : args[sdkIndex + 1] });
+  }
   await new Promise((resolve, reject) => {
     const child = spawn('php', [executable, ...args, '--no-interaction'], { shell: false, stdio: 'inherit' });
     child.once('error', error => reject(new Error(`Cannot start PHP App generators: ${error.message}`)));
@@ -154,8 +163,8 @@ export async function initLaravelApp(directory, options, { generate = runDevtool
     if (options.sdk !== undefined) {
       const php = JSON.parse(await readFile(path.join(generated, 'composer.json'), 'utf8'));
       const js = JSON.parse(await readFile(path.join(generated, 'package.json'), 'utf8'));
-      const ranges = [php.require?.['nexia-cloud-os/sdk-laravel'], js.peerDependencies?.['@nexia/sdk'], js.devDependencies?.['@nexia/sdk']];
-      if (ranges.some(range => range !== `^${options.sdk}.0`)) throw new Error('Generated SDK requirements do not match --sdk. Check the selected Devtools version.');
+      const react = [js.peerDependencies?.['@nexia/sdk'], js.devDependencies?.['@nexia/sdk']];
+      if (php.require?.[laravelPackage] !== `^${options.sdk}.0` || react.some(range => range !== '^2.0')) throw new Error('Generated SDK requirements do not match --sdk. Check the selected Devtools version.');
     }
     if (await lstat(directory).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })) throw new Error('App destination appeared during generation; it was preserved.');
     await rename(generated, directory);

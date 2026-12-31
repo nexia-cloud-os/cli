@@ -8,6 +8,7 @@ test('SDK mismatch identifies server versus App versions and the developer recov
   const message = preparationFailureDetails(mismatch);
   assert.match(message, /App requires PHP SDK: \^0\.8\.6 \|\| \^0\.9\.0/);
   assert.match(message, /Server PHP SDK: v0\.8\.4/);
+  assert.match(message, /Supported PHP SDK in nexia dev/);
   assert.match(message, /If the platform has a newer compatible runtime/);
   assert.match(message, /nexia dev restart --app/);
   assert.match(message, /Do not lower the required version without verifying compatibility/);
