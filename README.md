@@ -1,15 +1,16 @@
 # Nexia CLI
 
-Use published Laravel and React SDK releases within the deployed platform's
-supported ranges. Core 2.0.0 supports Laravel SDK 2.0.0 through 2.3.0
-and React SDK 2.0.0 through 2.4.0, inclusive. A `^2.0` constraint may
-resolve beyond the supported range. Verify both lockfiles. Development output
-lists browser ranges when the host provides them. Migrate existing Apps
-and regenerate both locks before development or submission. SDK 2.0 directory
-reads use read-only Eloquent models. Replace direct Directory calls and
-validate the App before changing its lock. Check both
-Laravel and React requirements before switching. For SDK 2, `nexia check`
-requires matching `@nexia/sdk` peer and development entries and reports
+Check the Laravel and React SDK locks separately against the deployed platform.
+In `nexia dev`, **Core PHP SDK** identifies the base version. **Supported PHP SDK**
+lists the host's accepted ranges when supplied. For example, a 2.3.0 base can
+support 2.0.0 through 2.3.0 and 3.0.0 without accepting 2.4.0. Missing or
+invalid range data does not establish SDK 3 support. Check the browser's
+React SDK ranges separately. A Composer or npm constraint may resolve beyond
+the host's range, so verify the exact locked versions before submitting.
+
+Use read-only Eloquent models for directory reads. Replace direct Directory
+calls and validate the App before changing its lock. For React SDK 2,
+`nexia check` requires matching `@nexia/sdk` peer and development entries and reports
 moved imports. Run `npm run typecheck` and `npm run build` separately. See the
 [SDK migration guide](https://developers.nexia.to/docs/app-sdk-overview).
 
@@ -57,8 +58,8 @@ to initialize its database. Run it again explicitly after writing new migrations
 file saves do not change the schema.
 
 `setup --devtools` installs/updates generators in the CLI-owned tools directory,
-leaving global Composer and existing App files unchanged. New installs use Devtools and Laravel SDK
-`^2.0`. Setup upgrades the old defaults `*`, `^0.1` and `^0.2`. Other unmarked
+leaving global Composer and existing App files unchanged. New installs use Devtools
+`^2.1` with Laravel SDK `^2.0` by default. Setup upgrades the old defaults `*`, `^0.1` and `^0.2`. Other unmarked
 constraints stay in place. Setup stops on old 0.x and 1.x pins. After checking
 host support, use `nexia setup --devtools --upgrade-devtools` to replace the
 generator constraint explicitly. Use `--dry-run` to see the selected range.
@@ -67,14 +68,22 @@ both installed versions before running the managed generator.
 If Composer fails, the previous manifest and lock stay in place. Rerun setup
 to repair any partially installed vendor files before using the generators.
 
-**SDK 2 is required.** CLI 3 and Devtools 2 create SDK 2 Apps.
-Run `nexia setup --devtools`, then preview a new App with
-`nexia create app workshop --vendor acme --family other --dry-run`.
-Omit `--dry-run` to write the files. The CLI verifies the PHP requirement
-and both React SDK entries before exposing the directory. For existing Apps,
-migrate the code, set all three requirements to `^2.0.0`, regenerate the
-Composer and npm lock files, then run `nexia check` and `nexia dev`.
+**New Apps default to Laravel SDK 2 and React SDK 2.** With CLI 3.1 and
+Devtools 2.1, select Laravel SDK 3 explicitly after confirming host support.
+The generator's PHP dependency and the App's PHP dependency are separate.
+Setting one does not change the other's default.
 
+```sh
+nexia setup --devtools --sdk 3
+nexia create app workshop --vendor acme --family other --sdk 3 --dry-run
+```
+
+Omit `--dry-run` to create the App. The CLI checks the generated Composer
+requirement (`^3.0` here) and both React SDK entries (`^2.0`) before exposing
+the directory. Omit `--sdk 3` on both commands to use the defaults. Setup
+preserves a manually pinned Laravel SDK and stops before installation if it
+resolves outside the selected major. Existing Apps retain their manifests
+and locks. Migrate and verify them separately with `nexia check` and `nexia dev`.
 
 Plain `setup` asks whether to also install/upgrade Homebrew
 PHP and Composer on macOS, shows the plan and requires confirmation. Existing
