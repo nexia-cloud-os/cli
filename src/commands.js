@@ -57,7 +57,7 @@ export const optionDescriptions = {
   app: 'App folder name or key', name: 'Project display name or App code name',
   vendor: 'Composer/npm package owner', family: 'App navigation family', key: 'Stable App key',
   'display-name': 'App display name', 'table-prefix': 'Database table prefix', prerequisite: 'Required App key (repeatable)',
-  sdk: 'SDK generation for new Apps or setup --devtools (only 2 is supported)',
+  sdk: 'Laravel SDK for new Apps or setup --devtools (2 by default, 3 opt-in). React SDK stays on 2',
   'label-ko': 'Authored Korean label (required)', 'label-ko-plural': 'Korean list label',
   'label-zh': 'Chinese label; omitted uses English fallback', 'label-zh-plural': 'Chinese list label',
   'record-owner': 'legal_entity or tenant', navigation: 'Publish a menu entry', record: 'Include record read/edit screens',
@@ -110,7 +110,7 @@ export function parseCommand(argv) {
 }
 export function validateOptions(name, options) {
   if (name === 'setup' && options.sdk !== undefined && !options.devtools) throw new InputError('Use --sdk with setup --devtools.');
-  if (['setup', 'create app'].includes(name) && options.sdk !== undefined && options.sdk !== '2') throw new InputError('Only SDK 2 is supported. Use --sdk 2 or omit the option.');
+  if (['setup', 'create app'].includes(name) && options.sdk !== undefined && !['2', '3'].includes(options.sdk)) throw new InputError('Use --sdk 2 (default) or --sdk 3 for the Laravel SDK.');
   if (name === 'setup' && options['upgrade-devtools'] && !options.devtools) throw new InputError('Use nexia setup --devtools --upgrade-devtools to replace the generator constraint.');
   if (name === 'db access' && options.revoke && options.ip) throw new InputError('--revoke cannot be combined with --ip.');
   if (!['dev', 'dev config'].includes(name) && Array.isArray(options.app)) throw new InputError('Only nexia dev and nexia dev config support repeated --app.');

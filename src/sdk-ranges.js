@@ -1,7 +1,6 @@
 import semver from 'semver';
 
-export function validSdkRanges(host) {
-  const policy = host.sdk_ranges;
+function validRanges(policy) {
   let major = 1;
   const stable = v => typeof v === 'string' && semver.valid(v) === v && !semver.prerelease(v);
   return Array.isArray(policy) && policy.length > 0 && policy.length <= 16 && policy.every(pair => {
@@ -10,5 +9,15 @@ export function validSdkRanges(host) {
     if (semver.major(min) <= major || semver.major(min) !== semver.major(max) || semver.gt(min, max)) return false;
     major = semver.major(min);
     return true;
-  }) && policy.at(-1)[1] === host.sdk_version;
+  });
+}
+
+export function validSdkRanges(host) {
+  return validRanges(host.sdk_ranges) && host.sdk_ranges.at(-1)[1] === host.sdk_version;
+}
+
+export function validPhpSdkRanges({ php_sdk, php_sdk_ranges }) {
+  // The installed PHP SDK is the base runtime, not necessarily the newest supported major.
+  return validRanges(php_sdk_ranges) && semver.valid(php_sdk) === php_sdk
+    && php_sdk_ranges.some(([min, max]) => semver.gte(php_sdk, min) && semver.lte(php_sdk, max));
 }
