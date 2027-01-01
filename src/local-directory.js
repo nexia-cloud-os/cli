@@ -4,9 +4,16 @@ import { request } from './connection.js';
 const projections = {
   parties: 'key bigint PRIMARY KEY, public_id uuid UNIQUE, display_label text, display_name text, legal_name text, person boolean, organization boolean, archived boolean, status text, merged_into_party_id bigint, deleted_at timestamptz',
   users: 'key bigint PRIMARY KEY, public_id uuid UNIQUE, display_label text, verified boolean, party_key bigint, deleted_at timestamptz',
-  legal_entities: 'key bigint PRIMARY KEY, public_id uuid UNIQUE, display_label text, code text, party_public_id uuid, active boolean',
+  legal_entities: 'key bigint PRIMARY KEY, public_id uuid UNIQUE, display_label text, code text, party_public_id uuid, active boolean, status text',
   operating_units: 'key bigint PRIMARY KEY, public_id uuid UNIQUE, display_label text, code text, parent_key bigint, classification text, accent_color text, status text, effective_from date, effective_until date',
   sites: 'key bigint PRIMARY KEY, public_id uuid UNIQUE, code text, label text, type text, timezone text, address jsonb, status text, effective_from date, effective_until date',
+};
+
+// Derive SQL aliases from the existing snapshot so older Core exports remain usable.
+const aliases = {
+  parties: { type: "CASE WHEN person THEN 'person' WHEN organization THEN 'organization' END" },
+  operating_units: { name: 'display_label', unit_type: 'classification', visual_color: 'accent_color' },
+  sites: { name: 'label', site_type: 'type' },
 };
 
 const relationName = table => 'nexia_directory_' + (['users', 'sites'].includes(table) ? 'query_' : '') + table;
@@ -57,7 +64,15 @@ export async function refreshLocalDirectory(client, config, route, binding) {
         await client.query(`REVOKE ALL ON public.${name} FROM PUBLIC, ${migrator}, ${runtime}`);
         await client.query(`GRANT SELECT ON public.${name} TO ${runtime}`);
         await client.query(`DELETE FROM public.${name}`);
-        await client.query(`INSERT INTO public.${name} SELECT * FROM pg_temp.${name}`);
+        if (table === 'legal_entities' && target) {
+          await client.query(`ALTER TABLE public.${name} ADD COLUMN IF NOT EXISTS status text`);
+        }
+        for (const [alias, expression] of Object.entries(aliases[table] ?? {})) {
+          await client.query(`ALTER TABLE public.${name} ADD COLUMN IF NOT EXISTS ${pg.escapeIdentifier(alias)}
+            text GENERATED ALWAYS AS (${expression}) STORED`);
+        }
+        const fields = columns.split(', ').map(column => pg.escapeIdentifier(column.split(' ')[0])).join(', ');
+        await client.query(`INSERT INTO public.${name} (${fields}) SELECT * FROM pg_temp.${name}`);
       }
       await client.query('COMMIT');
     } catch (error) {
