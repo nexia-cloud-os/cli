@@ -43,7 +43,8 @@ test('local directory joins run with the existing App login and failed refresh p
       assert.equal(url.searchParams.get('binding'), binding.id);
       assert.notEqual(table, 'site_roles');
       const records = {
-        parties: [{ key: fail ? 'invalid' : partyId, public_id: publicId, display_label: name, display_name: name }],
+        parties: [{ key: fail ? 'invalid' : partyId, public_id: publicId, display_label: name, display_name: name, person: true, organization: false }],
+        legal_entities: [{ key: '1', public_id: publicId, active: false, status: 'inactive' }],
         sites: [{ key: '1', public_id: sitePublicId, label: 'Fixture site', status: 'active' }],
         users: [{ key: '1', public_id: publicId, display_label: 'Directory user' }],
       };
@@ -83,14 +84,24 @@ test('local directory joins run with the existing App login and failed refresh p
     const sites = await runtime.query('SELECT public_id, address FROM public.nexia_directory_query_sites');
     assert.deepEqual(sites.rows, [{ public_id: sitePublicId, address: null }]);
     assert.equal((await runtime.query('SELECT display_label FROM public.nexia_directory_query_users')).rows[0].display_label, 'Directory user');
+    assert.equal((await runtime.query('SELECT status FROM public.nexia_directory_legal_entities')).rows[0].status, 'inactive');
+    assert.equal((await runtime.query('SELECT type FROM public.nexia_directory_parties')).rows[0].type, 'person');
+    assert.equal((await runtime.query('SELECT name FROM public.nexia_directory_query_sites')).rows[0].name, 'Fixture site');
     await assert.rejects(runtime.query('DELETE FROM public.nexia_directory_parties'), { code: '42501' });
     await assert.rejects(runtime.query('SELECT * FROM public.parties'), { code: '42501' });
     name = 'Directory updated';
     fail = true;
     await assert.rejects(setupLocalDatabase(config, 'app', credentials), /Invalid Core directory page/);
     assert.deepEqual((await read()).rows, [{ display_name: 'Directory member' }]);
+    // A previously installed snapshot has no status column. Refresh upgrades it in place.
+    const owner = new pg.Client(credentials);
+    await owner.connect();
+    try {
+      await owner.query('ALTER TABLE public.nexia_directory_legal_entities DROP COLUMN status');
+    } finally { await owner.end(); }
     fail = false;
     await setupLocalDatabase(config, 'app', credentials);
+    assert.equal((await runtime.query('SELECT status FROM public.nexia_directory_legal_entities')).rows[0].status, 'inactive');
     assert.deepEqual((await read()).rows, [{ display_name: name }]);
   } finally { await runtime.end(); }
 });
