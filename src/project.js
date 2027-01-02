@@ -1,7 +1,13 @@
 import pkg from '../package.json' with { type: 'json' };
-import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { validateManifest } from '@nexia/dev-protocol';
+
+// Project Apps are immediate children. Skip linked folders, dependencies and build output.
+export async function projectAppCandidates(root) {
+  return (await readdir(root, { withFileTypes: true })).filter(entry =>
+    entry.isDirectory() && !entry.name.startsWith('.') && !['node_modules', 'vendor', 'dist'].includes(entry.name));
+}
 
 /** Static delivery must never silently discard an App's PHP implementation. */
 export async function assertStaticProject(directory) {

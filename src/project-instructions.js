@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { projectAppCandidates } from './project.js';
 import { paint, plain } from './terminal.js';
 
 const maxBytes = 1024 * 1024;
@@ -113,6 +114,21 @@ function projectUpdate(before, instructions, workspace, projectName) {
   return prefix + formatted(start + '\n' + managed(rendered) + end) + suffix;
 }
 
+async function showAppInstructions(root) {
+  const files = [];
+  for (const { name } of await projectAppCandidates(root)) {
+    const folder = path.join(root, name);
+    if (!(await inspect(path.join(folder, 'nexia.json')))?.isFile()) continue;
+    for (const file of ['AGENTS.md', 'CLAUDE.md']) {
+      if ((await inspect(path.join(folder, file)))?.isFile()) files.push(plain(path.join(name, file)));
+    }
+  }
+  if (!files.length) return;
+  console.warn('Existing App instructions (unchanged):');
+  for (const file of files.sort()) console.warn('  ' + file);
+  console.warn('Back up App notes separately. Keep App-specific rules and custom UI. Review duplicated platform guidance before removing it.');
+}
+
 async function confirmMigration(root, input) {
   console.warn(paint('WARNING — BACK UP YOUR PROJECT AGENTS.md BEFORE CONTINUING', 'error', process.stderr));
   console.warn('Project: ' + plain(root));
@@ -121,6 +137,8 @@ async function confirmMigration(root, input) {
   console.warn('App AGENTS.md and CLAUDE.md stay unchanged. Future updates refresh only the intact Nexia section.');
   console.warn('Korean backup instructions: nexia docs read getting-started-cli --locale ko');
   if (input?.interactive) {
+    try { await showAppInstructions(root); }
+    catch { console.warn('Could not list all App instructions. Review App folders separately.'); }
     const answer = await input.choice('project-instructions', 'Have you saved your personal notes?', [
       { value: 'later', label: 'Update later' },
       { value: 'ready', label: 'Backup complete or no personal notes — update project AGENTS.md' },

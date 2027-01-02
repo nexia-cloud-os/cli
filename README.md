@@ -661,6 +661,11 @@ before relying on either. Preserve developer-owned App rules and resolve shared
 API questions against the installed SDK and target host. For Korean backup
 instructions run `nexia docs read getting-started-cli --locale ko`.
 
+At the first migration prompt, review the listed App instruction paths. The
+automatic backup covers only the project file. Save App notes separately.
+The CLI does not edit or remove App instructions. For the transition steps
+run `nexia docs read getting-started-cli`.
+
 Keep personal notes outside `NEXIA:START` and `NEXIA:END`. Future updates replace only an intact managed section. Linked files and edited sections are left alone. To recover, save the current file separately and compare it with your backup before merging changes. App-level instructions are optional and developer-owned. With only an App checkout, use `nexia docs`.
 
 ## Submission selection and sign-in lifecycle

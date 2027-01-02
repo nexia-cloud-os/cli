@@ -1,6 +1,7 @@
 import { refreshProjectInstructions } from './project-instructions.js';
 import path from 'node:path';
-import { lstat, readFile, readdir, mkdir, writeFile } from 'node:fs/promises';
+import { projectAppCandidates } from './project.js';
+import { lstat, readFile, mkdir, writeFile } from 'node:fs/promises';
 import { validateEndpoint } from './connection.js';
 
 const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
@@ -57,8 +58,7 @@ export async function bindWorkspace(directory, { endpoint, project, input }) {
 // Only immediate children; never traverse cloned dependencies or linked directories.
 export async function discoverApps(root) {
   const apps = [], errors = [], seen = new Set(), duplicates = new Set();
-  for (const entry of await readdir(root, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name.startsWith('.') || ['node_modules', 'vendor', 'dist'].includes(entry.name)) continue;
+  for (const entry of await projectAppCandidates(root)) {
     const directory = path.join(root, entry.name);
     try {
       const manifest = await json(path.join(directory, 'nexia.json'));

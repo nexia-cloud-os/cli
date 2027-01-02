@@ -8,10 +8,12 @@
 
 Open the project root. Work only in the requested App repositories. Read each
 target's nexia.json, relevant domain notes and any developer-owned AGENTS.md.
-Keep App-specific workflows and custom UI. Older AGENTS.md or CLAUDE.md
-may repeat platform guidance. Preserve local notes and flag conflicts.
-Check Laravel and React lockfiles separately, installed public types and
-target host support before using examples.
+Use Developers Docs for shared platform guidance. Verify API availability
+against the App's Laravel and React lockfiles, installed public types and target
+host. Newer examples alone do not establish support.
+Follow App instructions for business rules, workflows and custom UI. If older
+AGENTS.md or CLAUDE.md conflicts with shared guidance, preserve the files,
+identify the conflicting rules and ask before changing developer-owned notes.
 Never patch dependencies, import Core internals or access another App directly.
 
 ## Find the relevant contract

@@ -137,3 +137,36 @@ test('one-time migration defaults to later and confirms before writing project i
   assert.equal(await readFile(file, 'utf8'), updated);
   assert.equal(prompts, 2);
 });
+
+test('migration lists only App instruction paths before consent and preserves their contents', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'nexia-app-guides-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = { root, project_id: '11111111-1111-4111-8111-111111111111', endpoint: 'http://localhost:8080' };
+  await mkdir(path.join(root, '.nexia'));
+  await writeFile(path.join(root, 'AGENTS.md'), 'Project notes');
+  for (const folder of ['orders', 'notes', 'vendor', 'nested/app', 'sales']) {
+    const dir = path.join(root, folder);
+    await mkdir(dir, { recursive: true });
+    if (folder !== 'notes') await writeFile(path.join(dir, 'nexia.json'), '{}');
+    await writeFile(path.join(dir, 'AGENTS.md'), 'Private App notes');
+  }
+  await writeFile(path.join(root, 'orders/CLAUDE.md'), 'Custom UI');
+  await symlink('orders', path.join(root, 'linked'));
+  await symlink('AGENTS.md', path.join(root, 'sales/CLAUDE.md'));
+  const warnings = [];
+  t.mock.method(console, 'warn', line => warnings.push(line));
+  const paths = () => warnings.filter(line => line.startsWith('  ')).map(line => line.trim());
+  await refreshProjectInstructions(workspace, { input: { interactive: false } });
+  assert.deepEqual(paths(), []);
+  const input = { interactive: true, choice: async () => {
+    assert.deepEqual(paths(), ['orders/AGENTS.md', 'orders/CLAUDE.md', 'sales/AGENTS.md'].map(file => path.normalize(file)));
+    return 'ready';
+  } };
+  await refreshProjectInstructions(workspace, { input });
+  assert.equal(await readFile(path.join(root, 'orders/AGENTS.md'), 'utf8'), 'Private App notes');
+  assert.equal(await readFile(path.join(root, 'orders/CLAUDE.md'), 'utf8'), 'Custom UI');
+  assert.ok(!warnings.join('').includes('Private App notes'));
+  warnings.length = 0;
+  await refreshProjectInstructions(workspace, { input });
+  assert.deepEqual(warnings, []);
+});
