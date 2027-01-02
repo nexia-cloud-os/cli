@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, symlink, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, writeFile, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { refreshProjectInstructions } from '../src/project-instructions.js';
 import { bindWorkspace, findWorkspace, discoverApps, resolveAppDirectory } from '../src/workspace.js';
 
 test('project binding writes the original instructions and preserves existing files and symlinks', async t => {
@@ -18,7 +19,7 @@ test('project binding writes the original instructions and preserves existing fi
   assert.ok(instructions.includes('## Delivery and safety'));
   assert.ok(instructions.includes('nexia docs search "topic"'));
   assert.ok(instructions.includes('nexia docs read <document-id>'));
-  assert.ok(instructions.includes('vendor/nexia-cloud-os/sdk-laravel/docs/LARGE-DATA-PROCESSING.md'));
+  assert.ok(instructions.includes('building-apps-large-data-processing'));
   assert.ok(instructions.includes('Reconcile uncertain writes'));
   await writeFile(file, 'Custom project rules\n');
   await bindWorkspace(root, binding);
@@ -81,4 +82,58 @@ test('App link cannot erase a project marker and project link rejects an App bef
   await mkdir(app);
   await writeFile(path.join(app, 'nexia.json'), JSON.stringify({ schema_version: '2', runtime: 'laravel' }));
   await assert.rejects(promisify(execFile)(process.execPath, [cli, 'connect', project.id], { ...options, cwd: app }), /outside an App/);
+});
+
+test('project refresh replaces only intact managed content and leaves App repositories alone', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'nexia-guides-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const binding = { endpoint: 'http://localhost:8080', project: { id: '11111111-1111-4111-8111-111111111111', name: 'First' } };
+  const workspace = await bindWorkspace(root, binding);
+  const file = path.join(root, 'AGENTS.md');
+  const original = await readFile(file, 'utf8');
+  assert.deepEqual(await readdir(path.join(root, '.nexia')), ['project.json']);
+  await assert.rejects(readFile(path.join(root, 'CLAUDE.md')), { code: 'ENOENT' });
+  await mkdir(path.join(root, 'app'));
+  const app = path.join(root, 'app/AGENTS.md');
+  await writeFile(app, 'Local App instructions');
+  await writeFile(file, 'Before\n' + original + 'After\n');
+  await refreshProjectInstructions(workspace, { projectName: 'Second' });
+  const revised = await readFile(file, 'utf8');
+  assert.ok(revised.startsWith('Before\n<!-- NEXIA:START -->'));
+  assert.ok(revised.includes('Project name: "Second"'));
+  assert.ok(revised.endsWith('<!-- NEXIA:END -->\nAfter\n'));
+  assert.equal(await readFile(app, 'utf8'), 'Local App instructions');
+  await writeFile(file, revised.replace('## Workspace', '## Custom commands'));
+  await refreshProjectInstructions(workspace, { projectName: 'Third' });
+  assert.equal(await readFile(file, 'utf8'), revised.replace('## Workspace', '## Custom commands'));
+});
+
+test('one-time migration defaults to later and confirms before writing project instructions', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'nexia-migration-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = { root, project_id: '11111111-1111-4111-8111-111111111111', endpoint: 'http://localhost:8080' };
+  await mkdir(path.join(root, '.nexia'));
+  const file = path.join(root, 'AGENTS.md');
+  await writeFile(file, 'Personal notes');
+  let prompts = 0;
+  const input = { interactive: true, choice: async (key, label, choices, initial) => {
+    assert.equal(initial, 'later');
+    assert.equal(await readFile(file, 'utf8'), 'Personal notes');
+    await assert.rejects(readFile(path.join(root, 'CLAUDE.md')), { code: 'ENOENT' });
+    assert.deepEqual(await readdir(path.join(root, '.nexia')), []);
+    return ++prompts === 1 ? initial : 'ready';
+  } };
+  await refreshProjectInstructions(workspace, { input: { interactive: false } });
+  assert.equal(await readFile(file, 'utf8'), 'Personal notes');
+  await refreshProjectInstructions(workspace, { input });
+  assert.equal(await readFile(file, 'utf8'), 'Personal notes');
+  await refreshProjectInstructions(workspace, { input });
+  const updated = await readFile(file, 'utf8');
+  assert.ok(updated.startsWith('Personal notes'));
+  assert.ok(updated.includes('<!-- NEXIA:START -->'));
+  const [backup] = await readdir(path.join(root, '.nexia'));
+  assert.equal(await readFile(path.join(root, '.nexia', backup, 'AGENTS.md'), 'utf8'), 'Personal notes');
+  await refreshProjectInstructions(workspace, { input });
+  assert.equal(await readFile(file, 'utf8'), updated);
+  assert.equal(prompts, 2);
 });

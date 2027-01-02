@@ -1,3 +1,4 @@
+import { refreshProjectInstructions } from './project-instructions.js';
 import path from 'node:path';
 import { lstat, readFile, readdir, mkdir, writeFile } from 'node:fs/promises';
 import { validateEndpoint } from './connection.js';
@@ -30,7 +31,7 @@ export async function findWorkspace(directory) {
   }
 }
 
-export async function bindWorkspace(directory, { endpoint, project }) {
+export async function bindWorkspace(directory, { endpoint, project, input }) {
   const root = path.resolve(directory);
   endpoint = validateEndpoint(endpoint);
   if (!uuid(project?.id)) throw new Error('Platform returned an invalid project.');
@@ -48,12 +49,9 @@ export async function bindWorkspace(directory, { endpoint, project }) {
   const ignore = path.join(root, '.gitignore');
   try { await writeFile(ignore, '.nexia/\n', { flag: 'wx' }); }
   catch (error) { if (error.code !== 'EEXIST') throw error; }
-  const template = await readFile(new URL('./templates/project-agents.md', import.meta.url), 'utf8');
-  const values = { projectName: JSON.stringify(project.name ?? ''), projectId: project.id, endpoint };
-  const instructions = template.replace(/{{ (projectName|projectId|endpoint) }}/g, (_, key) => values[key]);
-  try { await writeFile(path.join(root, 'AGENTS.md'), instructions, { flag: 'wx' }); }
-  catch (error) { if (error.code !== 'EEXIST') throw error; }
-  return findWorkspace(root);
+  const workspace = await findWorkspace(root);
+  await refreshProjectInstructions(workspace, { projectName: project.name, firstBinding: !previous, input });
+  return workspace;
 }
 
 // Only immediate children; never traverse cloned dependencies or linked directories.

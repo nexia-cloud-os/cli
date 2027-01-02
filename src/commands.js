@@ -2,7 +2,7 @@ import { paint } from './terminal.js';
 // Public command vocabulary. PHP generator command names remain implementation details.
 export const commands = {
   update: { description: ['Update the CLI from npm', 'npm에서 CLI 업데이트'], options: ['dry-run', 'yes'] },
-  docs: { description: ['Read the App development starting guide', '앱 개발 시작 가이드 읽기'], options: ['locale', 'json'] },
+  docs: { description: ['Find App development guides by task', '작업별 앱 개발 문서 찾기'], options: ['locale', 'json'] },
   'docs search': { argument: 'query', description: ['Search public developer documentation', '공개 개발 문서 검색'], options: ['locale', 'json'] },
   'docs read': { argument: 'document-id', description: ['Read a public document as Markdown', '공개 문서를 Markdown으로 읽기'], options: ['locale', 'json'] },
   setup: { description: ['Prepare PHP, Composer and App generators', 'PHP·Composer와 앱 생성 도구 준비'], options: ['devtools', 'upgrade-devtools', 'sdk', 'dry-run', 'yes'] },
@@ -131,6 +131,7 @@ export function helpText(name = '') {
   const index = 0, definition = Object.hasOwn(commands, name) ? commands[name] : undefined;
   if (name === 'docs') return [
     'nexia docs', commands.docs.description[index], '',
+    'nexia docs [--locale en|ko] [--json]',
     'nexia docs search "query" [--locale en|ko] [--json]',
     'nexia docs read <document-id> [--locale en|ko] [--json]', '',
     'Read public documentation without login or a project. Defaults to English; use --locale ko for Korean documents.',
