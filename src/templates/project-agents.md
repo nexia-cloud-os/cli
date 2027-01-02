@@ -25,6 +25,16 @@ React stays on SDK 2. See the
 - Preserve unrelated changes, App identities, bindings and sandbox data.
 - Use installed public CLI/SDK packages. Do not clone, mount or modify Core,
   Sandbox, CLI, SDK source or runtime images for ordinary App work.
+- Before changing lists, reports, transfers or bulk jobs, read
+  `vendor/nexia-cloud-os/sdk-laravel/docs/LARGE-DATA-PROCESSING.md` in the App.
+  If the locked SDK lacks this guide, use `nexia docs read building-apps-test-an-app`
+  and `nexia docs read building-apps-import-and-export`. Keep the existing lock.
+- Apply actor and organization scope before counts, sorting and paging.
+  Batch authorized page IDs by context. Check for per-row SQL and remote calls.
+- Keep totals and exports consistent with the authorized selection. Bound
+  rows and encoded bytes. Use shared Resource Transfer where supported.
+- Recheck permissions on continuation. Reconcile uncertain writes before
+  retrying. Test boundary sizes, cancellation and duplicate delivery.
 
 ## Commands
 
