@@ -114,19 +114,24 @@ function projectUpdate(before, instructions, workspace, projectName) {
   return prefix + formatted(start + '\n' + managed(rendered) + end) + suffix;
 }
 
-async function showAppInstructions(root) {
+async function showAppFiles(root) {
   const files = [];
   for (const { name } of await projectAppCandidates(root)) {
     const folder = path.join(root, name);
     if (!(await inspect(path.join(folder, 'nexia.json')))?.isFile()) continue;
-    for (const file of ['AGENTS.md', 'CLAUDE.md']) {
+    const candidates = ['AGENTS.md', 'CLAUDE.md'];
+    if ((await inspect(path.join(folder, 'docs')))?.isDirectory()) {
+      candidates.push('docs/README.md', 'docs/DOMAIN-MODEL.md', 'docs/PAGES.md');
+    }
+    for (const file of candidates) {
       if ((await inspect(path.join(folder, file)))?.isFile()) files.push(plain(path.join(name, file)));
     }
   }
   if (!files.length) return;
-  console.warn('Existing App instructions (unchanged):');
+  console.warn('Existing App instructions and design notes (unchanged):');
   for (const file of files.sort()) console.warn('  ' + file);
-  console.warn('Back up App notes separately. Keep App-specific rules and custom UI. Review duplicated platform guidance before removing it.');
+  console.warn('These files may be developer-authored. Back them up separately before editing.');
+  console.warn('Keep App-specific rules and custom UI. Remove only material you have reviewed and no longer need.');
 }
 
 async function confirmMigration(root, input) {
@@ -134,11 +139,11 @@ async function confirmMigration(root, input) {
   console.warn('Project: ' + plain(root));
   console.warn('Save personal notes outside the project first. The CLI replaces original templates or appends a managed section to custom files.');
   console.warn('Edited templates may leave duplicate rules. Compare them before relying on the new section.');
-  console.warn('App AGENTS.md and CLAUDE.md stay unchanged. Future updates refresh only the intact Nexia section.');
+  console.warn('App AGENTS.md, CLAUDE.md and docs/ stay unchanged. Future updates refresh only the intact Nexia section.');
   console.warn('Korean backup instructions: nexia docs read getting-started-cli --locale ko');
   if (input?.interactive) {
-    try { await showAppInstructions(root); }
-    catch { console.warn('Could not list all App instructions. Review App folders separately.'); }
+    try { await showAppFiles(root); }
+    catch { console.warn('Could not list all App instructions and design notes. Review App folders separately.'); }
     const answer = await input.choice('project-instructions', 'Have you saved your personal notes?', [
       { value: 'later', label: 'Update later' },
       { value: 'ready', label: 'Backup complete or no personal notes — update project AGENTS.md' },

@@ -138,7 +138,7 @@ test('one-time migration defaults to later and confirms before writing project i
   assert.equal(prompts, 2);
 });
 
-test('migration lists only App instruction paths before consent and preserves their contents', async t => {
+test('migration lists App instruction and design paths before consent and preserves their contents', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'nexia-app-guides-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const workspace = { root, project_id: '11111111-1111-4111-8111-111111111111', endpoint: 'http://localhost:8080' };
@@ -151,6 +151,12 @@ test('migration lists only App instruction paths before consent and preserves th
     await writeFile(path.join(dir, 'AGENTS.md'), 'Private App notes');
   }
   await writeFile(path.join(root, 'orders/CLAUDE.md'), 'Custom UI');
+  const docs = path.join(root, 'orders/docs');
+  await mkdir(docs);
+  for (const file of ['README.md', 'DOMAIN-MODEL.md', 'PAGES.md', 'PRIVATE.md']) {
+    await writeFile(path.join(docs, file), 'Private design');
+  }
+  await symlink(docs, path.join(root, 'sales/docs'));
   await symlink('orders', path.join(root, 'linked'));
   await symlink('AGENTS.md', path.join(root, 'sales/CLAUDE.md'));
   const warnings = [];
@@ -159,13 +165,19 @@ test('migration lists only App instruction paths before consent and preserves th
   await refreshProjectInstructions(workspace, { input: { interactive: false } });
   assert.deepEqual(paths(), []);
   const input = { interactive: true, choice: async () => {
-    assert.deepEqual(paths(), ['orders/AGENTS.md', 'orders/CLAUDE.md', 'sales/AGENTS.md'].map(file => path.normalize(file)));
+    assert.deepEqual(paths(), [
+      'orders/AGENTS.md', 'orders/CLAUDE.md', 'orders/docs/DOMAIN-MODEL.md',
+      'orders/docs/PAGES.md', 'orders/docs/README.md', 'sales/AGENTS.md',
+    ].map(file => path.normalize(file)));
     return 'ready';
   } };
   await refreshProjectInstructions(workspace, { input });
   assert.equal(await readFile(path.join(root, 'orders/AGENTS.md'), 'utf8'), 'Private App notes');
   assert.equal(await readFile(path.join(root, 'orders/CLAUDE.md'), 'utf8'), 'Custom UI');
-  assert.ok(!warnings.join('').includes('Private App notes'));
+  for (const file of ['README.md', 'DOMAIN-MODEL.md', 'PAGES.md', 'PRIVATE.md']) {
+    assert.equal(await readFile(path.join(docs, file), 'utf8'), 'Private design');
+  }
+  assert.doesNotMatch(warnings.join(''), /Private App notes|Private design/);
   warnings.length = 0;
   await refreshProjectInstructions(workspace, { input });
   assert.deepEqual(warnings, []);
