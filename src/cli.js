@@ -9,6 +9,7 @@ import { setup } from './setup.js';
 import { retryDevRead } from './dev-retry.js';
 import { updateCli } from './update.js';
 import { banner } from './banner.js';
+import { refreshProjectInstructions } from './project-instructions.js';
 import { readDocs, formatDocs } from './docs.js';
 import { recentSubmissions, selectSubmission, formatSubmissions, formatSubmission } from './submissions.js';
 import { initLaravelApp, runDevtools, installDevtools } from './devtools.js';
@@ -33,6 +34,16 @@ import { plain } from './terminal.js';
 
 const exists = file => lstat(file).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
 const log = value => console.error(value);
+async function refreshAfterUpdate(input) {
+  try {
+    const workspace = await findWorkspace(process.cwd());
+    if (workspace) await refreshProjectInstructions(workspace, { input });
+  } catch (error) {
+    if (error.code === 'CANCELLED') throw error;
+    console.warn('Could not locate the project. Retry nexia dev from the project root.');
+  }
+}
+
 const output = (options, data, text) => console.log(options.json ? JSON.stringify(data) : text);
 const formatAppStatus = apps => ['APP\tGIT\tGIT TAG (LAST CHECK)\tSUBMITTED TAG\tPUBLISHED\tDEPLOYED', ...(apps ?? []).map(app => {
   const state = app.release_status;
@@ -148,12 +159,19 @@ try {
         process.removeListener('SIGTERM', abort);
       }
     } else if (name === 'update') {
-      await updateCli(input, options);
+      const installed = await updateCli(input, options);
+      if (installed) input = createInput(options); // The installer closed the previous reader.
+      if (!options['dry-run']) await refreshAfterUpdate(input);
     } else if (await updateCli(input, options, { automatic: true, fresh: name === 'dev', onChecked: ({ current, latest, updateAvailable, checkFailed }) => {
       const status = checkFailed ? `${current} · update check unavailable`
         : updateAvailable ? `${current} · ${latest} available` : `${current} · up to date`;
       if (devReporter) devReporter.summary([['CLI version', status]]);
     } })) {
+      if (name === 'dev') {
+        input = createInput(options);
+        devReporter.pause({ retain: true });
+        await refreshAfterUpdate(input);
+      }
       // Restart explicitly so the requested operation never runs with the old loaded modules.
     } else if (name === 'setup') {
       const generatorsOnly = await input.boolean('devtools', message('Install App generators only? Choose No to also install/upgrade PHP and Composer (macOS).', '앱 생성 도구만 설치할까요? 아니요를 선택하면 PHP·Composer도 설치/업그레이드합니다 (macOS).'), false);
@@ -201,7 +219,7 @@ try {
       await mkdir(directory, { recursive: true });
       if (endpoint !== current.endpoint) await setEndpoint(endpoint);
       const connected = await login(undefined, { projectName, recoveryKey: directory, log, ...(options['no-browser'] ? { openBrowser: false } : {}) });
-      await bindWorkspace(directory, { endpoint: connected.endpoint, project: connected.project });
+      await bindWorkspace(directory, { endpoint: connected.endpoint, project: connected.project, input });
       if (connected.recoveryFile) await rm(connected.recoveryFile);
       console.log(`Project created: ${connected.project.name}\nNext: cd ${JSON.stringify(directory)}, then nexia create app.`);
     } else if (['connect', 'login'].includes(name)) {
@@ -215,7 +233,7 @@ try {
       if (name === 'connect') await input.confirm(`Connect folder: ${process.cwd()}\nProject: ${projectId}`);
       const connected = await authenticate(projectId, options, loginScope);
       if (name === 'connect') {
-        await bindWorkspace(process.cwd(), { endpoint: connected.endpoint, project: connected.project });
+        await bindWorkspace(process.cwd(), { endpoint: connected.endpoint, project: connected.project, input });
         console.log(`Project connected: ${connected.project.name}\nNext: create or clone Apps directly inside this folder, then nexia dev.`);
       } else {
         console.log(message('Signed in. Run nexia status, then nexia dev. Restart any watcher using the previous login.', '로그인했습니다. nexia status로 확인한 뒤 nexia dev를 실행하세요. 이전 인증으로 실행 중인 watcher는 재시작하세요.'));
@@ -372,6 +390,7 @@ try {
         const { apps, errors } = await discoverApps(workspace.root);
         devReporter.task('startup', 'success', `Found ${apps.length} App${apps.length === 1 ? '' : 's'}`);
         devReporter.pause({ retain: true });
+        await refreshProjectInstructions(workspace, { input });
         selectedApps = await configuredDevApps(workspace, apps, options.app, input);
         const selectedNames = selectedApps ? apps.filter(app => selectedApps.includes(app.key)).map(app => app.name) : apps.map(app => app.name);
         devReporter.summary([
