@@ -1,7 +1,13 @@
 import pkg from '../package.json' with { type: 'json' };
-import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { validateManifest } from '@nexia/dev-protocol';
+
+// Project Apps are immediate children. Skip linked folders, dependencies and build output.
+export async function projectAppCandidates(root) {
+  return (await readdir(root, { withFileTypes: true })).filter(entry =>
+    entry.isDirectory() && !entry.name.startsWith('.') && !['node_modules', 'vendor', 'dist'].includes(entry.name));
+}
 
 /** Static delivery must never silently discard an App's PHP implementation. */
 export async function assertStaticProject(directory) {
@@ -124,7 +130,6 @@ Keep browser files in public/ and secrets/server files outside it. Before
 submission validate the App and verify tab switching and save/reload in Nexia.
 Deploy submits an immutable version for administrator review; it is not installation.
 `,
-    'AGENTS.md': '# App development\n\nWork only on this App using the installed public CLI/SDK; platform repositories are administrator-owned. Choose local nexia commands or docker compose run --rm dev commands as documented in README.md. Keep the preview running in one terminal and use another for commands. Do not copy CLI credentials when switching modes.\nKeep public browser assets inside public/. Never put secrets there.\nUse public Nexia contracts and advertised capabilities only. Open the remote Nexia workspace URL from nexia dev and verify tabs, sidebar, settings, and live app refresh. Never clone, copy, mount, or distribute Nexia Core. Local apps have no tenant data authority.\nRun nexia validate and inspect browser behavior before submission. Run nexia repository connect, then nexia submit --tag v1.0.0 to submit committed GitHub source for review. Never read or copy CLI credentials.\nFor setup, SDK, CLI, Docker, AI-tool or sandbox problems, search and report at https://github.com/nexia-cloud-os/developer-support/issues. Include package versions, development mode, sanitized reproduction steps and the incident time. Never attach credentials, Core source or customer data. Prepare the report for the developer to review before submission.\n',
     'SUPPORT.md': "# Developer support\n\nFor setup, SDK, CLI, Docker, AI-tool or sandbox problems, search and report at https://github.com/nexia-cloud-os/developer-support/issues. Include package versions, development mode, sanitized reproduction steps and the incident time. Never attach credentials, Core source or customer data. Prepare the report for the developer to review before submission.\n",
     '.gitignore': 'node_modules/\n.nexia/\n.env*\n',
     'Dockerfile': `FROM node:22-bookworm-slim

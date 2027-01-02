@@ -623,6 +623,11 @@ and operations without details retain the existing generic guidance.
 ```sh
 nexia docs
 nexia docs search "Resource permission" --locale en
+nexia docs read building-apps-production-readiness --locale en
+nexia docs read building-apps-create-a-resource --locale en
+nexia docs read app-sdk-signal-topics --locale en
+nexia docs read building-apps-app-design --locale en
+nexia docs read building-apps-large-data-processing --locale en
 nexia docs read app-sdk-sdk-contracts --locale en
 nexia docs search "권한" --locale ko --json
 ```
@@ -634,7 +639,8 @@ If either the CLI or server does not support this yet, read the
 [App development guide](https://developers.nexia.to/docs/getting-started-agent-assisted-development).
 Search matches all whitespace-separated terms, ranks title/description matches
 first and returns at most 20 results with the total count; narrow broad queries.
-Read prints Markdown; `--json` returns structured results. Source URLs and actual
+The terminal task index and search results show copyable `nexia docs read` commands in the
+requested locale. The `--json` response preserves the original Markdown. Source URLs and actual
 source languages are included. A missing translation may use a fallback edition.
 Check documented requirements against the SDK versions in your lockfiles and
 installed public types: these documents are not an installed-version snapshot.
@@ -645,8 +651,23 @@ Search returns `{query, locale, total, documents}`; each summary contains
 `id`, `title`, `description`, `url`, `locale`, `source_locale`, and `locale_status`.
 Read adds `content` (Markdown). Invalid input returns 422, missing/unpublished
 IDs return 404, and rate limits return 429. No bearer token is sent.
-New project/App instruction templates point to the guide. Existing AGENTS.md
-files belong to developers and are never synchronized by this feature.
+
+## Project instructions
+
+**Before the first update, back up your personal notes from the project’s `AGENTS.md` outside the project.** Select **Update later** (default) to keep the file unchanged. Non-interactive runs and `--yes` cannot approve the migration.
+
+The CLI creates `AGENTS.md` at the root of a new project. In an existing project, run `nexia dev` or `nexia update` in a terminal after backing up. Connecting the folder also checks the file. After confirmation the CLI saves an existing original under `.nexia/backup-…/`, replaces recognized templates and preserves custom text alongside the new section. Keep backups private. An edited template may leave old rules next to the new section. Compare them
+before relying on either. Preserve developer-owned App rules and resolve shared
+API questions against the installed SDK and target host. For Korean backup
+instructions run `nexia docs read getting-started-cli --locale ko`.
+
+At the first migration prompt, review any listed App instructions and design
+notes. The CLI checks paths only. It cannot tell who wrote the files. It backs
+up only the project file and never edits or deletes App instructions or design
+notes. Back up App files separately before manual cleanup. For the transition steps
+run `nexia docs read getting-started-cli`.
+
+Keep personal notes outside `NEXIA:START` and `NEXIA:END`. Future updates replace only an intact managed section. Linked files and edited sections are left alone. To recover, save the current file separately and compare it with your backup before merging changes. App-level instructions are optional and developer-owned. With only an App checkout, use `nexia docs`.
 
 ## Submission selection and sign-in lifecycle
 
